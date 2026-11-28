@@ -87,6 +87,33 @@ class ItemAssignmentSourceTest(unittest.TestCase):
         self.assertEqual(60, staged.closed['closedAt'])
         self.assertEqual({'author': 10, 'other': 30}, staged.closed['summary']['authors'])
 
+    def test_cli_membership_ignores_only_additive_fields_in_shared_rows(self):
+        original_read = self.read
+
+        def read(verb, **params):
+            result = original_read(verb, **params)
+            if verb == 'work-item-get':
+                result['assignments'][0]['extraMetadata'] = True
+            elif verb == 'assignment-get' and result['commitRefCorrections']:
+                result['commitRefCorrections'][0]['commitRefs'][0]['newMetadata'] = True
+            return result
+
+        with patch.object(self, 'read', side_effect=read):
+            result = self.result()
+            self.assertTrue(result.complete, result.error)
+            self.assertEqual(3, sum(verb == 'attests' for verb, _ in self.calls))
+
+        def conflicting_read(verb, **params):
+            result = read(verb, **params)
+            if verb == 'assignment-get' and result['commitRefCorrections']:
+                result['commitRefCorrections'][0]['commitRefs'][0]['commit'] = 'different'
+            return result
+
+        with patch.object(self, 'read', side_effect=conflicting_read):
+            result = self.result()
+            self.assertFalse(result.complete)
+            self.assertEqual('assignment-source-changed', result.error)
+
     def test_complete_item_snapshot_preserves_new_open_or_closed_contribution(self):
         for state in ('open', 'closed'):
             with self.subTest(state=state):

@@ -12,7 +12,7 @@ from atc_evidence import (
     Inventory, HistoryInventory, ArtifactInventory, agent_id, code_state, combined_evidence, evidence_stage, merge_ring,
     turn_state, merge_value_for_refs,
 )
-from atc_payloads import has_work_item_summary
+from atc_payloads import comparison_row, has_work_item_summary
 from atc_contributions import AttestContribution, AssignmentContribution, ContributionEvidence, ItemContributions
 
 
@@ -275,7 +275,8 @@ class EvidenceModel:
     @staticmethod
     def item_fingerprint(row):
         digest = hashlib.blake2b(digest_size=16)
-        for chunk in json.JSONEncoder(sort_keys=True, separators=(",", ":")).iterencode(row):
+        for chunk in json.JSONEncoder(sort_keys=True, separators=(",", ":")).iterencode(
+                comparison_row("work-items", row)):
             digest.update(chunk.encode())
         return digest.hexdigest()
 
@@ -303,7 +304,7 @@ class EvidenceModel:
     def same_work_item(self, wid, row):
         inventory = self.inventory("work-items")
         if wid in inventory.rows or wid not in self.older_items:
-            return inventory.rows.get(wid) == row
+            return inventory.same_row(inventory.rows.get(wid), row)
         return self.older_items[wid]["fingerprint"] == self.item_fingerprint(row)
 
     def payload_work_item(self, row, *, at, source, policy):
@@ -374,7 +375,7 @@ class EvidenceModel:
         if key not in self.inventories:
             self.inventories[key] = (HistoryInventory(resource) if resource in HISTORY_KEYS
                                      else ArtifactInventory() if resource == "artifacts"
-                                     else Inventory(KEYS.get(resource, "id")))
+                                     else Inventory(KEYS.get(resource, "id"), resource=resource))
         return self.inventories[key]
 
     def current_ids(self, resource, scope):
@@ -878,7 +879,7 @@ class EvidenceModel:
             incoming = dict(assignments.rows.get(aid, {}), **deepcopy(row))
             if (previous is not None and "commitRefCorrections" not in incoming):
                 incoming["commitRefCorrections"] = deepcopy(list(previous.corrections))
-            changed = assignments.rows.get(aid) != incoming
+            changed = not assignments.same_row(assignments.rows.get(aid), incoming)
             assignments.rows[aid] = incoming
             assignments.observations[aid] = dict(status="known", freshness="live",
                 observedAt=at, source=source, complete=True)
@@ -927,7 +928,7 @@ class EvidenceModel:
         if (previous is not None and "commitRefCorrections" not in row
                 and "commitRefCorrections" not in incoming):
             incoming["commitRefCorrections"] = deepcopy(list(previous.corrections))
-        changed = assignments.rows.get(aid) != incoming
+        changed = not assignments.same_row(assignments.rows.get(aid), incoming)
         assignments.rows[aid] = incoming
         assignments.observations[aid] = dict(status="known", freshness="live",
             observedAt=at, source=source, complete=True)
@@ -1201,7 +1202,7 @@ class EvidenceModel:
             incoming = {str(row[inventory.key]): row for row in result.rows}
             changed = (any(not self.same_work_item(k, row) for k, row in incoming.items())
                        if resource == "work-items" else
-                       any(inventory.rows.get(k) != row for k, row in incoming.items()))
+                       any(not inventory.same_row(inventory.rows.get(k), row) for k, row in incoming.items()))
             keys = self.work_items().keys() if resource == "work-items" else inventory.rows.keys()
             if changed or (result.complete and keys != incoming.keys()):
                 self.details_revision += 1
@@ -1249,7 +1250,7 @@ class EvidenceModel:
             for row in result.rows:
                 key = str(row[inventory.key])
                 changed = (not self.same_work_item(key, row) if resource == "work-items"
-                           else inventory.rows.get(key) != row)
+                           else not inventory.same_row(inventory.rows.get(key), row))
                 if resource in {"attests", "assignments", "work-items"} and changed:
                     self.details_revision += 1
                 if resource == "work-items":

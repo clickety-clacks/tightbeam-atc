@@ -8,6 +8,7 @@ from threading import Lock
 import time
 
 from atc_upstream import Read, now_ms
+from atc_payloads import comparison_row
 from atc_contributions import AssignmentContribution, AttestContribution
 from atc_assignment_conflicts import AssignmentReadRegistry, assignment_projection_fingerprint
 
@@ -451,7 +452,10 @@ class ReadQueue:
             # Keep the collection's published shape, including files. The
             # detail route adds reopenings/cannotProceed but omits files; its
             # shared fields must still describe the same membership revision.
-            if any(row.get(key) != value for key, value in member.items() if key != "files"):
+            member_fields = comparison_row("assignments", member)
+            detail_fields = comparison_row("assignments", row)
+            if any(detail_fields.get(key) != value for key, value in member_fields.items()
+                   if key != "files"):
                 return Read([], False, detail.at, source, "assignment-source-changed")
             staged.assignment_fingerprints[str(aid)] = assignment_projection_fingerprint(member)
             row = member

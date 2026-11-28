@@ -138,3 +138,71 @@ def payload_policy_warning(version):
     if identity != BUILD_ID:
         return "Gateway payload compatibility is unverified; per-payload checks remain active."
     return None
+
+
+# Comparison fields include the board inputs and the established detail fields.
+# The original rows still supply the output and the existing validation paths.
+COMPARISON_FIELDS = {
+    "work-items": WORK_ITEM_FIELDS | WORK_ITEM_SUMMARY_FIELDS | {
+        "body", "bodyUpdatedAt", "bodyUpdatedBySession", "bodyUpdatedByUser",
+        "closedAt", "iceboxedAt", "deliveryOwnerSessionKey",
+    },
+    "assignments": ASSIGNMENT_FIELDS | {"commitRefCorrections"},
+    # ATC validates the feed shape before comparison, but never reads these
+    # nested session or decision values when constructing its board.
+    "sessions": SESSION_FIELDS - {"capabilities", "overrides", "mechanicalStatus"},
+    "decision-requests": (DECISION_FIELDS - {"options", "context"}) | {
+        "returnedBy", "returnReason", "returnedAt",
+    },
+    "turns": {"seq", "sessionKey", "assignmentId", "jobRef", "wakeId", "createdAt",
+              "startedAt", "endedAt", "rowVersion"},
+    "wakes": {"wakeId", "sessionKey", "creatorSessionKey", "state", "createdAt",
+              "firedAt", "rowVersion"},
+    "artifacts": ARTIFACT_FIELDS,
+    "messages": {"id", "sessionKey", "sender", "at", "content", "role", "rowVersion"},
+}
+_COMMIT_REF_FIELDS = {"repo", "remote", "commit"}
+_LANDING_FIELDS = {"repository", "branch", "commit", "headCommit", "pullRequest", "observedAt"}
+_CORRECTION_FIELDS = {"id", "assignmentId", "actorRef", "commitRefs", "reason", "note", "ts", "at"}
+
+
+def _project_rows(value, fields, nested=None):
+    if not isinstance(value, list):
+        return value
+    return [_project(row, fields, nested) if isinstance(row, dict) else row for row in value]
+
+
+def _project(row, fields, nested):
+    return {key: nested[key](value) if nested and key in nested else value
+            for key, value in row.items() if key in fields}
+
+
+def comparison_row(resource, row):
+    """Ignore additive keys at known record boundaries, preserving invalid values."""
+    if row is None:
+        return None
+    if resource == "attests":
+        from atc_upstream import ATTEST_FIELDS
+        fields = ATTEST_FIELDS
+    else:
+        fields = COMPARISON_FIELDS.get(resource)
+    if fields is None:
+        return row
+    return _project(row, fields, _NESTED_COMPARISONS.get(resource))
+
+
+def _commit_refs(value):
+    return _project_rows(value, _COMMIT_REF_FIELDS)
+
+
+_NESTED_COMPARISONS = {
+    "work-items": {
+        "effectiveCommitRefs": _commit_refs,
+        "landings": lambda value: _project_rows(value, _LANDING_FIELDS),
+    },
+    "assignments": {
+        "commitRefCorrections": lambda value: _project_rows(
+            value, _CORRECTION_FIELDS, {"commitRefs": _commit_refs}),
+    },
+    "attests": {"commitRefs": _commit_refs},
+}

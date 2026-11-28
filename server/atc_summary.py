@@ -4,6 +4,7 @@ from collections import Counter
 import hashlib
 import json
 from atc_contributions import AttestFrontier
+from atc_payloads import comparison_row
 
 
 class DetailFingerprint:
@@ -13,7 +14,8 @@ class DetailFingerprint:
         self.digest = hashlib.blake2b(digest_size=16)
 
     def add(self, assignment, attest_fingerprint, position):
-        self.digest.update(json.dumps((position, assignment, attest_fingerprint),
+        self.digest.update(json.dumps((position, comparison_row("assignments", assignment),
+                                      attest_fingerprint),
                                       sort_keys=True, separators=(",", ":")).encode())
         self.digest.update(b"\n")
 
@@ -143,21 +145,19 @@ class HistoryFold:
             if resource == "attests":
                 self.attest_frontier = self.attest_frontier.observe(row, start=reference_offset)
                 reference_offset += len(row.get("commitRefs") or ())
-            self.fingerprint.update(json.dumps(row, sort_keys=True, separators=(",", ":")).encode())
+            self.fingerprint.update(json.dumps(
+                comparison_row(resource, row), sort_keys=True, separators=(",", ":")).encode())
             self.fingerprint.update(b"\n")
             at = row.get(timestamp)
             if isinstance(at, (int, float)) and at > self.now - 60_000:
                 self.rows[str(row[key])] = deepcopy(row)
             elif resource == "wakes" and str(row[key]) in self.keep_ids:
-                self.rows[str(row[key])] = {k: row[k] for k in (
-                    "wakeId", "sessionKey", "creatorSessionKey", "state", "firedAt") if k in row}
+                self.rows[str(row[key])] = comparison_row(resource, row)
             elif resource == "turns" and (row.get("endedAt") is None
                                            or str(row[key]) in self.keep_ids):
                 # A terminal observation can settle a previously live turn,
                 # including on a partial read. Its prompt is not board state.
-                self.rows[str(row[key])] = {k: row[k] for k in (
-                    "seq", "sessionKey", "assignmentId", "jobRef", "wakeId", "createdAt",
-                    "startedAt", "endedAt", "rowVersion") if k in row}
+                self.rows[str(row[key])] = comparison_row(resource, row)
 
 
 class ItemActivityFold:

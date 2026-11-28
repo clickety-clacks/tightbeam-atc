@@ -25,7 +25,7 @@ from atc_upstream import ATTEST_FIELDS, Read, attest_row, now_ms
 # Runtime applies them across Gateway builds, with an explicit warning when the
 # connected identity differs; this is not runtime/feed acceptance evidence.
 from atc_payloads import (
-    WORK_ITEM_FIELDS, WORK_ITEM_SUMMARY_FIELDS, ASSIGNMENT_FIELDS, CLASSES, has_work_item_summary,
+    WORK_ITEM_FIELDS, WORK_ITEM_SUMMARY_FIELDS, ASSIGNMENT_FIELDS, CLASSES, comparison_row, has_work_item_summary,
     required_fields, policies_for, payload_policy_warning, supports_work_item_summary,
 )
 
@@ -306,7 +306,9 @@ class LiveService:
             if not result.complete and not result.rows:
                 return finish(503, {"error": "item-unavailable", **pin})
             fresh_owned = result.rows
-            if [a for a in fresh_owned if a.get("state") == "open"] != owned:
+            if ([comparison_row("assignments", a) for a in fresh_owned
+                 if a.get("state") == "open"]
+                    != [comparison_row("assignments", a) for a in owned]):
                 return reload_details()
             evidence = Inventory()
             evidence.read((), complete=result.complete, at=result.at, source=result.source)

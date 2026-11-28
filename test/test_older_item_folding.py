@@ -59,6 +59,18 @@ class OlderItemFoldingTest(unittest.TestCase):
         model.fold_older_work_items()
         self.assertEqual(source.snapshot(40*86400000), model.snapshot(40*86400000))
 
+    def test_folded_item_pin_accepts_additive_fields_without_losing_detail(self):
+        model, items = self.fixture()
+        model.fold_older_work_items()
+        revision = model.details_revision
+        row = dict(items[0], extraMetadata=True)
+        self.assertTrue(model.payload_work_item(
+            row, at=30, source='feed', policy='strict-version'))
+        self.assertEqual(revision, model.details_revision)
+        model.detail('work-items', None, Read([row], True, 31, 'detail'))
+        self.assertEqual(revision, model.details_revision)
+        self.assertEqual('Detail only', model.work_items()['old']['body'])
+
     def test_body_only_change_invalidates_detail_revision_and_reopen_replaces(self):
         model, items = self.fixture()
         model.fold_older_work_items()

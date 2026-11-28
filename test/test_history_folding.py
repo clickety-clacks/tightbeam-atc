@@ -5,7 +5,9 @@ from copy import deepcopy
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from atc_model import EvidenceModel
 from atc_summary import summarize, recent_marks
+from atc_upstream import Read
 
 
 class HistoryFoldingTest(unittest.TestCase):
@@ -21,6 +23,31 @@ class HistoryFoldingTest(unittest.TestCase):
         self.assertEqual(summarize("attests", rows), folded)
         self.assertEqual(3, folded["count"])
         self.assertEqual({"author": 2}, folded["authors"])
+
+    def test_same_version_history_detail_ignores_only_unused_fields(self):
+        scope = "author"
+        turn = dict(seq=1, sessionKey=scope, createdAt=10, startedAt=10,
+                    endedAt=None, assignmentId="assignment", wakeId="wake", rowVersion=10)
+        wake = dict(wakeId="wake", sessionKey=scope, creatorSessionKey="sender",
+                    createdAt=10, firedAt=10, state="fired", rowVersion=10)
+        for resource, row, changes in (
+            ("turns", turn, {"assignmentId": "other"}),
+            ("wakes", wake, {"creatorSessionKey": "other"}),
+        ):
+            with self.subTest(resource=resource):
+                model = EvidenceModel()
+                model.accept(resource, scope, Read([row], True, 20, "rest"))
+                inventory = model.inventory(resource, scope)
+                additive = dict(row, extraMetadata=True)
+                model.detail(resource, scope, Read([additive], True, 21, "detail"))
+                self.assertFalse(inventory.stale)
+                older = dict(additive, rowVersion=9, **changes)
+                model.detail(resource, scope, Read([older], True, 22, "detail"))
+                self.assertFalse(inventory.stale)
+                conflicting = dict(additive, **changes)
+                model.detail(resource, scope, Read([conflicting], True, 23, "detail"))
+                self.assertTrue(inventory.stale)
+                self.assertEqual(row["sessionKey"], next(iter(inventory.rows.values()))["sessionKey"])
 
     def test_message_projection_expires_but_preserves_activity(self):
         rows = [{"id": "old", "at": 1, "content": "old payload"},
