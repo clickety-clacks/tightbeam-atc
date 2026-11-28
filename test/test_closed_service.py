@@ -106,6 +106,28 @@ class ClosedSourceServiceTest(unittest.TestCase):
         self.assertTrue(page['complete'])
         self.assertNotIn(('attests', 'assignment'), service.model.inventories)
 
+    def test_detail_pin_ignores_additive_assignment_and_attest_metadata(self):
+        gateway = PublishedReads()
+        assignment = gateway.rows['assignments', None][0]
+        assignment['state'] = 'closed'
+        record = gateway.rows['attests', 'assignment'][0]
+        record['commitRefs'] = [{'commit': 'known'}]
+        service = self.service(gateway)
+        self.assertEqual(200, service.evidence_page('work')[0])
+        revision = service.revision
+
+        assignment['extraMetadata'] = True
+        record['extraMetadata'] = True
+        record['commitRefs'][0]['extraMetadata'] = True
+        status, page = service.evidence_page('work', generation=service.generation, revision=revision)
+        self.assertEqual(200, status)
+        self.assertTrue(page['complete'])
+
+        record['note'] = 'Changed evidence'
+        status, page = service.evidence_page('work', generation=service.generation, revision=revision)
+        self.assertEqual(409, status)
+        self.assertEqual('revision-mismatch', page['error'])
+
     def test_closed_review_count_change_reads_only_its_item_and_matches_fresh(self):
         gateway = PublishedReads()
         gateway.rows['assignments', None][0]['state'] = 'closed'

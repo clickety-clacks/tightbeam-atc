@@ -4,6 +4,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 import hashlib
 
+from atc_payloads import comparison_row
+
 
 def agent_id(session_key):
     tail = session_key.rsplit(" ", 1)[-1]
@@ -24,6 +26,7 @@ class Inventory:
     stale: bool = True
     source: str = ""
     data_revision: int = 0
+    resource: str | None = None
 
     @property
     def needs_source_read(self):
@@ -67,6 +70,9 @@ class Inventory:
         if self.complete and self.unconfirmed_since is None:
             self.unconfirmed_since = at
 
+    def same_row(self, old, row):
+        return comparison_row(self.resource, old) == comparison_row(self.resource, row)
+
     def payload(self, row, *, at, source, policy):
         """Only the follower's version-verified resource policy calls this.
 
@@ -77,7 +83,7 @@ class Inventory:
         old = self.rows.get(key)
         if policy == "immutable":
             if old is not None:
-                if old != row:
+                if not self.same_row(old, row):
                     self.invalidate()
                     return False
                 return True
@@ -91,7 +97,7 @@ class Inventory:
                     return False
                 if version < previous:
                     return True
-                if version == previous and old != row:
+                if version == previous and not self.same_row(old, row):
                     self.invalidate()
                     return False
         else:
@@ -235,7 +241,7 @@ class ArtifactInventory(Inventory):
     """Artifact history contributes only a per-item activity maximum."""
 
     def __init__(self):
-        super().__init__("artifactId")
+        super().__init__("artifactId", resource="artifacts")
         self.activity = {}
         self.released = False
 
@@ -278,8 +284,7 @@ class HistoryInventory(Inventory):
     def __init__(self, resource):
         from atc_summary import HISTORY_KEYS, summarize
         from atc_contributions import AttestFrontier
-        super().__init__(HISTORY_KEYS[resource])
-        self.resource = resource
+        super().__init__(HISTORY_KEYS[resource], resource=resource)
         self.keep_ids = set()
         self.fingerprint = None
         self.raw_expiry = None
@@ -403,7 +408,7 @@ class HistoryInventory(Inventory):
         if self.resource == "attests":
             if not self.attest_frontier.usable(row):
                 return False
-            if old is not None and old != row:
+            if old is not None and not self.same_row(old, row):
                 self.invalidate()
                 return False
             if self.attest_frontier.includes(row):

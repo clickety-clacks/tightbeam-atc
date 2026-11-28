@@ -563,6 +563,29 @@ class ServiceRecoveryTest(unittest.TestCase):
         self.assertEqual("New", self.item()["title"])
         self.assertEqual(before, self.gateway.read_count)
 
+    def test_equal_version_additive_metadata_needs_no_reread(self):
+        self.service.policies = {"work-items": "strict-version"}
+        row = summarized_work(refs=[{"repo": "example/repo", "commit": "old"}])
+        self.gateway.rows["work-items", None] = [row]
+        self.service.model.accept("work-items", None, Read([row], True, 10, "rest"))
+        self.gateway.calls.clear()
+        notice = {"resource": "work-items", "class": "work_item.updated",
+                  "op": "upsert", "refs": {"workItemId": "work"}}
+        additive = dict(row, extraMetadata=True, effectiveCommitRefs=[
+            dict(row["effectiveCommitRefs"][0], extraMetadata=True)])
+        self.service.change(dict(notice, payload=additive))
+        self.drain()
+        self.assertEqual([], self.gateway.calls)
+
+        for ref in ({"repo": "example/repo", "commit": "different"},
+                    {"repo": "example/repo", "commit": 7}):
+            with self.subTest(ref=ref):
+                self.gateway.calls.clear()
+                self.service.change(dict(notice, payload=dict(row, effectiveCommitRefs=[ref])))
+                self.drain()
+                self.assertEqual([("detail", "work-items", None, "work")], self.gateway.calls)
+                self.service.model.accept("work-items", None, Read([row], True, 10, "rest"))
+
     def test_partial_or_unverified_payload_uses_only_targeted_read(self):
         self.service.policies = {"work-items": "strict-version"}
         self.gateway.rows[("work-items", None)] = [work("Current", 3)]
