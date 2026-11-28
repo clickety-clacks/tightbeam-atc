@@ -152,15 +152,12 @@ class HistoryFold:
             if isinstance(at, (int, float)) and at > self.now - 60_000:
                 self.rows[str(row[key])] = deepcopy(row)
             elif resource == "wakes" and str(row[key]) in self.keep_ids:
-                self.rows[str(row[key])] = {k: row[k] for k in (
-                    "wakeId", "sessionKey", "creatorSessionKey", "state", "firedAt") if k in row}
+                self.rows[str(row[key])] = comparison_row(resource, row)
             elif resource == "turns" and (row.get("endedAt") is None
                                            or str(row[key]) in self.keep_ids):
                 # A terminal observation can settle a previously live turn,
                 # including on a partial read. Its prompt is not board state.
-                self.rows[str(row[key])] = {k: row[k] for k in (
-                    "seq", "sessionKey", "assignmentId", "jobRef", "wakeId", "createdAt",
-                    "startedAt", "endedAt", "rowVersion") if k in row}
+                self.rows[str(row[key])] = comparison_row(resource, row)
 
 
 class ItemActivityFold:

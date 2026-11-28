@@ -378,9 +378,7 @@ class HistoryInventory(Inventory):
         timestamp = HISTORY_TIMES[self.resource]
         for key, row in list(self.rows.items()):
             if self.resource == "wakes" and key in self.keep_ids:
-                self.rows[key] = {k: row[k] for k in (
-                    "wakeId", "sessionKey", "creatorSessionKey", "state", "firedAt",
-                    "rowVersion") if k in row}
+                self.rows[key] = comparison_row("wakes", row)
                 self.observations.pop(key, None)
                 continue
             at = row.get(timestamp)
@@ -388,9 +386,7 @@ class HistoryInventory(Inventory):
                 self.raw_expiry = min(self.raw_expiry, at + 60_000) if self.raw_expiry is not None else at + 60_000
             if self.resource == "turns" and row.get("endedAt") is None:
                 if not isinstance(at, (int, float)) or at <= now - 60_000:
-                    self.rows[key] = {k: row[k] for k in (
-                        "seq", "sessionKey", "assignmentId", "jobRef", "wakeId", "createdAt",
-                        "startedAt", "endedAt", "rowVersion") if k in row}
+                    self.rows[key] = comparison_row("turns", row)
                     self.observations.pop(key, None)
                 continue
             if not isinstance(at, (int, float)) or at <= now - 60_000:
@@ -432,7 +428,7 @@ class HistoryInventory(Inventory):
             return False
         if not super().payload(row, at=at, source=source, policy=policy):
             return False
-        if old == self.rows.get(key):
+        if self.same_row(old, self.rows.get(key)):
             return True
         if old is None:
             summarize(self.resource, (row,), into=self.folded, now=at)

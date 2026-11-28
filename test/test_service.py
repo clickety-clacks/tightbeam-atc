@@ -1082,6 +1082,28 @@ class ServiceRecoveryTest(unittest.TestCase):
         self.assertEqual(2, contribution.attests.count)
         self._assert_producer_recovery_fresh_and_replayed(baseline, 'r36-no-producer')
 
+    def test_session_unused_nested_metadata_needs_no_reread(self):
+        from atc_payloads import PAYLOAD_POLICIES, SESSION_FIELDS
+        self.service.policies = PAYLOAD_POLICIES
+        row = dict.fromkeys(SESSION_FIELDS) | {
+            "sessionKey": "agent s_author", "displayName": "Author", "state": "active",
+            "rowVersion": 10, "capabilities": {}, "overrides": {},
+        }
+        self.service.model.accept("sessions", None, Read([row], True, 10, "rest"))
+        self.gateway.rows["sessions", None] = [row]
+        self.gateway.calls.clear()
+        notice = {"resource": "sessions", "op": "upsert", "class": "session.updated",
+                  "refs": {"sessionKey": row["sessionKey"]}}
+        additive = dict(row, capabilities={"extraMetadata": True},
+                        overrides={"extraMetadata": "added"})
+        self.service.change(dict(notice, payload=additive))
+        self.drain()
+        self.assertEqual([], self.gateway.calls)
+
+        self.service.change(dict(notice, payload=dict(additive, displayName="Changed")))
+        self.drain()
+        self.assertEqual([("detail", "sessions", None, row["sessionKey"])], self.gateway.calls)
+
     def test_gateway_payload_policy_preserves_topology_and_order(self):
         from atc_payloads import PAYLOAD_POLICIES, SESSION_FIELDS
         self.service.policies = PAYLOAD_POLICIES

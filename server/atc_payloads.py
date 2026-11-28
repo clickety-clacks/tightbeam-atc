@@ -148,8 +148,16 @@ COMPARISON_FIELDS = {
         "closedAt", "iceboxedAt", "deliveryOwnerSessionKey",
     },
     "assignments": ASSIGNMENT_FIELDS | {"commitRefCorrections"},
-    "sessions": SESSION_FIELDS,
-    "decision-requests": DECISION_FIELDS | {"returnedBy", "returnReason", "returnedAt"},
+    # ATC validates the feed shape before comparison, but never reads these
+    # nested session or decision values when constructing its board.
+    "sessions": SESSION_FIELDS - {"capabilities", "overrides", "mechanicalStatus"},
+    "decision-requests": (DECISION_FIELDS - {"options", "context"}) | {
+        "returnedBy", "returnReason", "returnedAt",
+    },
+    "turns": {"seq", "sessionKey", "assignmentId", "jobRef", "wakeId", "createdAt",
+              "startedAt", "endedAt", "rowVersion"},
+    "wakes": {"wakeId", "sessionKey", "creatorSessionKey", "state", "createdAt",
+              "firedAt", "rowVersion"},
     "artifacts": ARTIFACT_FIELDS,
     "messages": {"id", "sessionKey", "sender", "at", "content", "role", "rowVersion"},
 }
