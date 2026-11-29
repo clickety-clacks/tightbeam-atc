@@ -31,3 +31,26 @@ The wake is scheduled in the future so no provider turn runs; the turns endpoint
 is exercised as a complete empty history. Browser behavior, live organizations,
 throughput, recovery under load and provider execution remain outside this
 focused test.
+
+## Draft release verification
+
+Create the GitHub draft with the existing source-only release assets. Pin its
+target to the full integrated commit, attach the versioned Git source archive
+with its release directory prefix, and include `SOURCE_COMMIT` and `SHA256SUMS`.
+
+Run **ATC release** from `main` with the draft release ID and publication
+disabled. The workflow tests the exact draft source against the current and
+preceding stable Tightbeam packages. It reports the generated compatibility
+line, the draft notes, detectable removals from the documented endpoint surface,
+and the release review token. A completed run leaves the draft unpublished.
+
+The independent release reviewer checks the generated notes, compatibility
+evidence, and breaking changes, including behavior beyond the endpoint detector.
+The release owner designates their GitHub login. The reviewer posts the exact
+review token as a comment on the merged candidate pull request. Changes to the candidate, notes, evidence identities or
+breaking-change signals require a fresh confirmation.
+
+After the usual release approval, use the same workflow with publication
+enabled, the candidate pull request number, and the designated reviewer login. The workflow reruns compatibility
+and verifies the reviewer comment for the exact result before publishing the
+existing draft. Use this workflow for the publication step.
