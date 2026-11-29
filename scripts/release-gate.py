@@ -35,24 +35,35 @@ def public_read(url):
         return response.read(), response.headers.get("Link", "")
 
 
-def api(path, *, pages=False):
-    if path.startswith(f"repos/{TIGHTBEAM}/"):
-        url = f"https://api.github.com/{path}"
-        result = []
-        while url:
-            data, links = public_read(url)
-            page = json.loads(data)
-            if not pages:
-                return page
-            result.extend(page)
-            next_page = re.search(r'<([^>]+)>; rel="next"', links)
-            url = next_page[1] if next_page else None
-        return result
+def authenticated_api(path, *, pages=False):
     args = ["gh", "api"]
     if pages:
         args.extend(["--paginate", "--slurp"])
     response = json.loads(run(*args, path))
     return [entry for page in response for entry in page] if pages else response
+
+
+def api(path, *, pages=False):
+    if not path.startswith(f"repos/{TIGHTBEAM}/"):
+        return authenticated_api(path, pages=pages)
+    if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+        try:
+            return authenticated_api(path, pages=pages)
+        except subprocess.CalledProcessError:
+            # A repository-scoped token can be refused by another repository.
+            # Its release metadata is public and can still be read anonymously.
+            pass
+    url = f"https://api.github.com/{path}"
+    result = []
+    while url:
+        data, links = public_read(url)
+        page = json.loads(data)
+        if not pages:
+            return page
+        result.extend(page)
+        next_page = re.search(r'<([^>]+)>; rel="next"', links)
+        url = next_page[1] if next_page else None
+    return result
 
 
 def commit(repo, ref):

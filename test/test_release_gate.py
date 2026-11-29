@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -20,6 +21,17 @@ class ReleaseGateTest(unittest.TestCase):
         self.tags = ["v0.1.16+4304", "v0.1.15+4082"]
         self.packages = [{"tag": tag, "sha256": "c" * 64} for tag in self.tags]
         self.body = "Release notes\n\n## Breaking changes\n\n- None.\n"
+
+    def test_public_metadata_prefers_authenticated_requests_and_can_fall_back(self):
+        path = f"repos/{gate.TIGHTBEAM}/releases?per_page=100"
+        with (patch.dict(gate.os.environ, {"GH_TOKEN": "test"}),
+              patch.object(gate, "authenticated_api", return_value=["authenticated"]) as authenticated,
+              patch.object(gate, "public_read", return_value=(b'["public"]', "")) as public):
+            self.assertEqual(["authenticated"], gate.api(path, pages=True))
+            authenticated.assert_called_once_with(path, pages=True)
+            public.assert_not_called()
+            authenticated.side_effect = subprocess.CalledProcessError(1, "gh")
+            self.assertEqual(["public"], gate.api(path, pages=True))
 
     def test_selects_published_releases_excluding_newer_drafts_and_prereleases(self):
         releases = [dict(id=i, tag_name=tag, published_at=f"2026-11-{i:02d}",
