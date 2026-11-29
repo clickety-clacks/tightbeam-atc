@@ -76,6 +76,12 @@ jobs:
       - name: Set up scratch interoperability dependencies
         run: |
           python3 -m pip install -r requirements.txt
+          # Packaged gateways may still be provisioning adapters at teardown.
+          # Keep npm's download cache outside the fixture's temporary home.
+          npm config set --global cache "$RUNNER_TEMP/atc-npm-cache"
+          scratch_home=$(mktemp -d)
+          test "$(HOME="$scratch_home" npm config get cache)" = "$RUNNER_TEMP/atc-npm-cache"
+          rmdir "$scratch_home"
           npm install --global @openai/codex@0.172.0
           git config --global user.email "ci@example.invalid"
           git config --global user.name "ATC CI"
