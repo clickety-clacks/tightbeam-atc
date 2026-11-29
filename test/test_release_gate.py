@@ -73,12 +73,16 @@ class ReleaseGateTest(unittest.TestCase):
     def test_review_must_be_bound_to_current_release_and_independent(self):
         token = gate.review_token(self.draft, self.body, [], self.packages, "v0.2.33")
         changed = gate.review_token(self.draft, self.body + "\nedit", [], self.packages, "v0.2.33")
+        different_candidate = gate.review_token(dict(self.draft, source="f" * 40),
+                                               self.body, [], self.packages, "v0.2.33")
         self.assertNotEqual(token, changed)
+        self.assertNotEqual(token, different_candidate)
         comment = {"user": {"type": "User", "login": "reviewer"}, "body": token,
                    "html_url": "https://example.invalid/review"}
         self.assertEqual(comment["html_url"], gate.verify_review([comment], token, set(), "reviewer"))
         for comments, expected, excluded in [
-                ([], token, set()), ([comment], changed, set()), ([comment], token, {"reviewer"}),
+                ([], token, set()), ([comment], changed, set()), ([comment], different_candidate, set()),
+                ([comment], token, {"reviewer"}),
                 ([dict(comment, user={"login": "outsider", "type": "User"})], token, set())]:
             with self.assertRaisesRegex(ValueError, "Missing independent release reviewer"):
                 gate.verify_review(comments, expected, excluded, "reviewer")

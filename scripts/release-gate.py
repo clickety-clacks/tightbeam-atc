@@ -220,13 +220,24 @@ def test_candidate(draft, releases, packages, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["test", "preview", "publish"])
+    parser.add_argument("phase", choices=["prepare", "test", "preview", "publish"])
     parser.add_argument("release_id", type=int)
     parser.add_argument("evidence", type=Path)
+    parser.add_argument("--candidate", type=Path)
     parser.add_argument("--review-pr", type=int)
     parser.add_argument("--reviewer")
     args = parser.parse_args()
-    release, draft = candidate(args.release_id)
+    if args.phase == "test":
+        require(args.candidate and args.candidate.is_file(), "Missing prepared draft identity")
+        draft = json.loads(args.candidate.read_text())
+        require(draft["release_id"] == args.release_id and SHA.fullmatch(draft["source"]),
+                "Wrong prepared draft identity")
+    else:
+        release, draft = candidate(args.release_id)
+    if args.phase == "prepare":
+        args.evidence.write_text(json.dumps(draft, indent=2) + "\n")
+        return
+
     releases = window(api(f"repos/{TIGHTBEAM}/releases?per_page=100", pages=True))
     packages = [package_identity(item) for item in releases]
     if args.phase == "test":

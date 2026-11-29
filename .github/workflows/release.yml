@@ -27,8 +27,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  compatibility:
+  prepare:
     if: github.ref == 'refs/heads/main' && github.repository == 'clickety-clacks/tightbeam-atc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # GitHub requires write-capable access to read unpublished drafts.
+      contents: write
+    env:
+      RELEASE_ID: ${{ inputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read and verify the draft source and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-gate.py prepare "$RELEASE_ID" candidate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate
+          path: candidate.json
+          if-no-files-found: error
+
+  compatibility:
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -46,6 +70,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate
       - name: Set up scratch interoperability dependencies
         run: |
           python3 -m pip install -r requirements.txt
@@ -56,20 +83,14 @@ jobs:
       - name: Test the candidate against both published packages
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release-gate.py test "$RELEASE_ID" compatibility.json
-      - name: Generate the notes and review request
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release-gate.py preview "$RELEASE_ID" compatibility.json | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
+        run: python3 scripts/release-gate.py test "$RELEASE_ID" compatibility.json --candidate candidate.json
       - uses: actions/upload-artifact@v4
         with:
           name: compatibility
           path: compatibility.json
           if-no-files-found: error
 
-  publish:
-    if: inputs.publish
+  release:
     needs: compatibility
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,7 +109,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: compatibility
+      - name: Generate the notes and review request
+        if: ${{ !inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-gate.py preview "$RELEASE_ID" compatibility.json | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - name: Verify same-run evidence and reviewer sign-off, then publish
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
