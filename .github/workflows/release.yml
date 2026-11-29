@@ -1,0 +1,99 @@
+name: ATC release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: GitHub draft release ID
+        type: number
+        required: true
+      review_pr:
+        description: Merged candidate PR carrying release reviewer confirmation
+        type: number
+        required: false
+      reviewer:
+        description: GitHub login of the independent reviewer designated by the release owner
+        type: string
+        required: false
+      publish:
+        description: Publish the verified draft after release approval
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: atc-release
+  cancel-in-progress: false
+
+jobs:
+  compatibility:
+    if: github.ref == 'refs/heads/main' && github.repository == 'clickety-clacks/tightbeam-atc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RELEASE_ID: ${{ inputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set up scratch interoperability dependencies
+        run: |
+          python3 -m pip install -r requirements.txt
+          npm install --global @openai/codex@0.172.0
+          git config --global user.email "ci@example.invalid"
+          git config --global user.name "ATC CI"
+          git config --global init.defaultBranch main
+      - name: Test the candidate against both published packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-gate.py test "$RELEASE_ID" compatibility.json
+      - name: Generate the notes and review request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-gate.py preview "$RELEASE_ID" compatibility.json | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compatibility
+          path: compatibility.json
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      RELEASE_ID: ${{ inputs.release_id }}
+      REVIEW_PR: ${{ inputs.review_pr }}
+      RELEASE_REVIEWER: ${{ inputs.reviewer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: compatibility
+      - name: Verify same-run evidence and reviewer sign-off, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=()
+          if [[ -n "$REVIEW_PR" && "$REVIEW_PR" != 0 ]]; then
+            args+=(--review-pr "$REVIEW_PR")
+          fi
+          python3 scripts/release-gate.py publish "$RELEASE_ID" compatibility.json --reviewer "$RELEASE_REVIEWER" "${args[@]}"
