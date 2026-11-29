@@ -83,6 +83,25 @@ class ReleaseGateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing independent release reviewer"):
                 gate.verify_review(comments, expected, excluded, "reviewer")
 
+    def test_interop_requires_one_matching_successful_wrapper_record(self):
+        package = {"tag": self.tags[0], "version": "0.1.16", "build": "4304",
+                   "gateway_source": "a" * 40}
+        row = {"gatewaySource": package["gateway_source"],
+               "gateway": {"version": "0.1.16", "build": 4304, "sha": "a" * 7},
+               "collectionsComplete": True, "orgWideSubscription": True,
+               "sessionHistoriesExercised": True, "protocolVersion": 2}
+        log = "test_operator_interop ... ATC_INTEROP_EVIDENCE=" + json.dumps(row) + "\nok"
+        gate.verify_interop_log(log, package, 0)
+        for text, code, expected in [
+                ("test_operator_interop ... skipped", 0, "did not pass"),
+                (log, 1, "did not pass"),
+                (log + "\n" + log, 0, "did not pass"),
+                (log, 0, "Wrong or incomplete")]:
+            with self.subTest(expected=expected, code=code):
+                identity = dict(package, gateway_source="d" * 40) if "Wrong" in expected else package
+                with self.assertRaisesRegex(ValueError, expected):
+                    gate.verify_interop_log(text, identity, code)
+
     def test_publication_mutation_requires_every_gate(self):
         with TemporaryDirectory() as tmp:
             evidence = Path(tmp) / "compatibility.json"

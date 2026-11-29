@@ -167,6 +167,21 @@ def verify_review(comments, token, excluded, selected):
     raise ValueError("Missing independent release reviewer sign-off for these notes and evidence")
 
 
+def verify_interop_log(text, package, returncode):
+    marker = "ATC_INTEROP_EVIDENCE="
+    records = [json.loads(line.split(marker, 1)[1]) for line in text.splitlines() if marker in line]
+    require(returncode == 0 and len(records) == 1,
+            f"Scratch interoperability did not pass: {package['tag']}")
+    evidence = records[0]
+    runtime = evidence["gateway"]
+    require(evidence["gatewaySource"] == package["gateway_source"]
+            and runtime["version"] == package["version"] and runtime["build"] == int(package["build"])
+            and len(runtime["sha"]) >= 7 and package["gateway_source"].startswith(runtime["sha"])
+            and evidence["collectionsComplete"] is True and evidence["orgWideSubscription"] is True
+            and evidence["sessionHistoriesExercised"] is True and evidence["protocolVersion"] == 2,
+            f"Wrong or incomplete interoperability evidence: {package['tag']}")
+
+
 def test_candidate(draft, releases, packages, output):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -197,9 +212,7 @@ def test_candidate(draft, releases, packages, output):
                                             stdout=stream, stderr=subprocess.STDOUT)
                 text = log.read_text()
                 print(text, end="", flush=True)
-                require(result.returncode == 0 and re.search(
-                    r"^test_operator_inventories_histories_and_org_wide_feed .* \.\.\. ok$", text, re.M),
-                    f"Scratch interoperability did not pass: {package['tag']}")
+                verify_interop_log(text, package, result.returncode)
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(source)], cwd=ROOT, check=True)
     output.write_text(json.dumps({"candidate": draft, "successful_interop": packages}, indent=2) + "\n")
