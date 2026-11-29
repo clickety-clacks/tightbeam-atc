@@ -26,7 +26,8 @@ class ReleaseGateTest(unittest.TestCase):
                          draft=draft, prerelease=pre)
                     for i, tag, draft, pre in [
                         (10, self.tags[1], False, False), (25, "draft", True, False),
-                        (22, "preview", False, True), (20, self.tags[0], False, False)]]
+                        (22, "preview", False, True), (18, "v0.1.16+4283", False, False),
+                        (20, self.tags[0], False, False)]]
         self.assertEqual(self.tags, [r["tag_name"] for r in gate.window(releases)])
         with self.assertRaisesRegex(ValueError, "current and preceding"):
             gate.window(releases[1:])
@@ -62,12 +63,14 @@ class ReleaseGateTest(unittest.TestCase):
     def test_breaking_changes_section_and_substantive_entry_are_required(self):
         signals = ["Removed endpoint GET /api/status"]
         for body in ("Release notes", "## Breaking changes\n-\n",
-                     self.body, "## Breaking changes\n\n- TBD\n",
+                     self.body, "## Breaking changes\n\n- There are no breaking changes.\n",
+                     "## Breaking changes\n\n- Changes are described in the release notes.\n",
+                     "## Breaking changes\n\n- TBD\n",
                      "## Breaking changes\n\n- Unverified\n"):
             with self.subTest(body=body):
                 with self.assertRaisesRegex(ValueError, "Breaking changes|breaking changes"):
                     gate.notes_with_compatibility(body, self.tags, signals)
-        body = "## Breaking changes\n\n- Clients must replace GET /api/status with /api/state.\n"
+        body = "## Breaking changes\n\n- No longer supports `GET /api/status`; use `GET /api/state`.\n"
         self.assertIn(body, gate.notes_with_compatibility(body, self.tags, signals))
 
     def test_review_must_be_bound_to_current_release_and_independent(self):

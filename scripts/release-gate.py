@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 from urllib.parse import quote
+from urllib.request import urlopen
 
 ATC = "clickety-clacks/tightbeam-atc"
 TIGHTBEAM = "clickety-clacks/tightbeam"
@@ -29,7 +30,24 @@ def run(*args, cwd=ROOT):
     return subprocess.check_output(args, cwd=cwd)
 
 
+def public_read(url):
+    with urlopen(url, timeout=60) as response:
+        return response.read(), response.headers.get("Link", "")
+
+
 def api(path, *, pages=False):
+    if path.startswith(f"repos/{TIGHTBEAM}/"):
+        url = f"https://api.github.com/{path}"
+        result = []
+        while url:
+            data, links = public_read(url)
+            page = json.loads(data)
+            if not pages:
+                return page
+            result.extend(page)
+            next_page = re.search(r'<([^>]+)>; rel="next"', links)
+            url = next_page[1] if next_page else None
+        return result
     args = ["gh", "api"]
     if pages:
         args.extend(["--paginate", "--slurp"])
@@ -49,8 +67,11 @@ def asset(release, name, repo):
     matches = [item for item in release["assets"] if item["name"] == name]
     require(len(matches) == 1, f"Expected exactly one asset named {name}")
     item = matches[0]
-    data = run("gh", "api", "-H", "Accept: application/octet-stream",
-               f"repos/{repo}/releases/assets/{item['id']}")
+    if repo == TIGHTBEAM:
+        data, _ = public_read(item["browser_download_url"])
+    else:
+        data = run("gh", "api", "-H", "Accept: application/octet-stream",
+                   f"repos/{repo}/releases/assets/{item['id']}")
     require(item.get("digest") == "sha256:" + digest(data), f"Asset digest mismatch: {name}")
     return data
 
@@ -70,11 +91,19 @@ def published(releases):
 
 
 def window(releases):
-    selected = published(releases)[:2]
-    tags = [r["tag_name"] for r in selected]
-    require(len(tags) == 2 and len(set(tags)) == 2 and all(TAG.fullmatch(t) for t in tags),
-            "Expected current and preceding published Tightbeam releases")
-    return selected
+    selected = []
+    versions = set()
+    for release in published(releases):
+        match = TAG.fullmatch(release["tag_name"])
+        require(match, "Expected a version and build in each selected Tightbeam release tag")
+        version = match[1]
+        if version in versions:
+            continue
+        selected.append(release)
+        versions.add(version)
+        if len(selected) == 2:
+            return selected
+    raise ValueError("Expected current and preceding distinct published Tightbeam versions")
 
 
 def package_identity(release):
@@ -139,10 +168,18 @@ def notes_with_compatibility(body, tags, signals):
     require(entries, "Breaking changes section is empty")
     if signals:
         # Require a real entry, not a placeholder or boilerplate statement.
-        placeholders = re.compile(r"^(?:none\b|no\b|n/?a\b|tbd\b|unknown\b|unverified\b|not\b)", re.I)
-        require(any(not placeholders.match(entry) and len(entry.split()) >= 4 for entry in entries)
-                and not any(placeholders.match(entry) for entry in entries),
+        placeholders = re.compile(
+            r"^(?:none|n/?a|tbd|unknown|unverified|not applicable)[.!]?$"
+            r"|\b(?:no|without) (?:known |detected |identified )?breaking changes?\b"
+            r"|\bbreaking changes? (?:are |were )?(?:unknown|unverified|not detected)\b", re.I)
+        require(not any(placeholders.search(entry) for entry in entries),
                 "Detected breaking changes require a substantive entry")
+        for signal in signals:
+            endpoint = signal.removeprefix("Removed endpoint ")
+            require(any(endpoint in re.sub(r"`", "", entry) and len(entry.split()) >= 4
+                        for entry in entries),
+                    f"Detected breaking changes require a substantive entry for {endpoint}")
+
     return body if claims else generated + "\n\n" + body
 
 
@@ -278,5 +315,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, IndexError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, IndexError, OSError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"Release gate refused: {error}") from None
