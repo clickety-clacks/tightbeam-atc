@@ -12,7 +12,7 @@ on:
         type: number
         required: false
       reviewer:
-        description: GitHub login of the independent reviewer designated by the release owner
+        description: GitHub login that posts the release reviewer confirmation
         type: string
         required: false
       publish:

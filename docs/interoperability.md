@@ -46,11 +46,12 @@ and the release review token. A completed run leaves the draft unpublished.
 
 The independent release reviewer checks the generated notes, compatibility
 evidence, and breaking changes, including behavior beyond the endpoint detector.
-The release owner designates their GitHub login. The reviewer posts the exact
-review token as a comment on the merged candidate pull request. Changes to the candidate, notes, evidence identities or
+The reviewer is a session that did not produce the release. It posts the exact
+review token as a comment on the merged candidate pull request, and may use the
+same GitHub account that produced the release. Changes to the candidate, notes, evidence identities or
 breaking-change signals require a fresh confirmation.
 
 After the usual release approval, use the same workflow with publication
-enabled, the candidate pull request number, and the designated reviewer login. The workflow reruns compatibility
+enabled, the candidate pull request number, and the login that posted the confirmation. The workflow reruns compatibility
 and verifies the reviewer comment for the exact result before publishing the
 existing draft. Use this workflow for the publication step.
