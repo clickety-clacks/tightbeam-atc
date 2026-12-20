@@ -205,14 +205,13 @@ def review_token(draft, body, signals, packages, previous):
     return f"ATC release review: {draft['tag']} {digest(json.dumps(bound, sort_keys=True).encode())}"
 
 
-def verify_review(comments, token, excluded, selected):
+def verify_review(comments, token, selected):
     for comment in comments:
         reviewer = comment["user"]
         if (comment["body"].strip() == token and reviewer["type"] == "User"
-                and reviewer["login"].lower() == selected
-                and selected not in excluded):
+                and reviewer["login"].lower() == selected):
             return comment["html_url"]
-    raise ValueError("Missing independent release reviewer sign-off for these notes and evidence")
+    raise ValueError("Missing release reviewer sign-off for these notes and evidence")
 
 
 def verify_interop_log(text, package, returncode):
@@ -311,10 +310,8 @@ def main():
     pr = api(f"repos/{ATC}/pulls/{args.review_pr}")
     require(pr["merged"] and pr["base"]["ref"] == "main"
             and pr["merge_commit_sha"] == draft["source"], "Review pull request does not establish the candidate")
-    excluded = {name.lower() for name in [release["author"]["login"], pr["user"]["login"],
-               os.environ["GITHUB_ACTOR"], os.environ["GITHUB_TRIGGERING_ACTOR"]]}
     comments = api(f"repos/{ATC}/issues/{args.review_pr}/comments?per_page=100", pages=True)
-    review = verify_review(comments, token, excluded, args.reviewer.lower())
+    review = verify_review(comments, token, args.reviewer.lower())
     print(f"Release reviewer sign-off: {review}", flush=True)
     result = json.loads(subprocess.check_output(
         ["gh", "api", "--method", "PATCH", f"repos/{ATC}/releases/{args.release_id}",

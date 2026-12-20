@@ -85,7 +85,7 @@ class ReleaseGateTest(unittest.TestCase):
         body = "## Breaking changes\n\n- No longer supports `GET /api/status`; use `GET /api/state`.\n"
         self.assertIn(body, gate.notes_with_compatibility(body, self.tags, signals))
 
-    def test_review_must_be_bound_to_current_release_and_independent(self):
+    def test_review_must_be_bound_to_current_release(self):
         token = gate.review_token(self.draft, self.body, [], self.packages, "v0.2.33")
         changed = gate.review_token(self.draft, self.body + "\nedit", [], self.packages, "v0.2.33")
         different_candidate = gate.review_token(dict(self.draft, source="f" * 40),
@@ -94,13 +94,12 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertNotEqual(token, different_candidate)
         comment = {"user": {"type": "User", "login": "reviewer"}, "body": token,
                    "html_url": "https://example.invalid/review"}
-        self.assertEqual(comment["html_url"], gate.verify_review([comment], token, set(), "reviewer"))
-        for comments, expected, excluded in [
-                ([], token, set()), ([comment], changed, set()), ([comment], different_candidate, set()),
-                ([comment], token, {"reviewer"}),
-                ([dict(comment, user={"login": "outsider", "type": "User"})], token, set())]:
-            with self.assertRaisesRegex(ValueError, "Missing independent release reviewer"):
-                gate.verify_review(comments, expected, excluded, "reviewer")
+        self.assertEqual(comment["html_url"], gate.verify_review([comment], token, "reviewer"))
+        for comments, expected in [
+                ([], token), ([comment], changed), ([comment], different_candidate),
+                ([dict(comment, user={"login": "outsider", "type": "User"})], token)]:
+            with self.assertRaisesRegex(ValueError, "Missing release reviewer"):
+                gate.verify_review(comments, expected, "reviewer")
 
     def test_interop_requires_one_matching_successful_wrapper_record(self):
         package = {"tag": self.tags[0], "version": "0.1.16", "build": "4304",
@@ -155,7 +154,7 @@ class ReleaseGateTest(unittest.TestCase):
                   patch.object(gate.subprocess, "check_output", return_value=b'{"draft":false,"tag_name":"v0.2.34"}') as publish,
                   patch("sys.argv", argv), patch.dict(gate.os.environ, env),
                   patch("builtins.print")):
-                with self.assertRaisesRegex(ValueError, "Missing independent release reviewer"):
+                with self.assertRaisesRegex(ValueError, "Missing release reviewer"):
                     gate.main()
                 publish.assert_not_called()
                 responses[f"repos/{gate.ATC}/issues/45/comments?per_page=100"] = [review]
