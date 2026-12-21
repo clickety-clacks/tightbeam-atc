@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from atc_service import LiveService, WORK_ITEM_FIELDS
-from atc_payloads import policies_for
+from atc_payloads import ARTIFACT_FIELDS, policies_for
 from atc_git import GitResolver
 from atc_upstream import Read
 
@@ -120,6 +120,50 @@ class ServiceRecoveryTest(unittest.TestCase):
 
     def item(self):
         return self.service.model.snapshot(20)["items"][0]
+
+    def test_artifact_changes_during_inventory_coalesce_into_one_complete_followup(self):
+        service = self.service
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+        read = self.gateway.read
+        self.addCleanup(release.set)
+
+        def delayed(resource, scope=None):
+            if resource == "artifacts":
+                calls.append(resource)
+                observed = read(resource, scope)
+                if len(calls) == 1:
+                    entered.set()
+                    if not release.wait(2):
+                        raise TimeoutError("test did not release artifact collection")
+                return observed
+            return read(resource, scope)
+
+        self.gateway.read = delayed
+        service.model.inventory("artifacts").release_rows()
+        service._refresh("artifacts")
+        service.reads.pump()
+        self.assertTrue(entered.wait(2))
+        for i in range(40):
+            row = dict.fromkeys(ARTIFACT_FIELDS) | {
+                "artifactId": f"artifact-{i}", "workItemId": "work", "updatedAt": 30 + i,
+                "rowVersion": i + 1,
+            }
+            service.change({"resource": "artifacts", "class": "artifact.recorded",
+                            "op": "upsert", "refs": {"artifactId": row["artifactId"]},
+                            "payload": row})
+        self.gateway.rows["artifacts", None] = [row]
+        self.assertEqual([("artifacts", None, None)], list(service.reads.pending))
+        service.reads.pump()
+        self.assertEqual(["artifacts"], calls)
+        release.set()
+        self.drain()
+        service._publish()
+        self.assertEqual(["artifacts", "artifacts"], calls)
+        inventory = service.model.inventory("artifacts")
+        self.assertTrue(inventory.complete)
+        self.assertEqual({"work": 69}, inventory.activity)
+        self.assertEqual({}, inventory.rows)
 
     def test_reconciliation_names_pending_scopes_and_queue_work_by_resource(self):
         self.service.cycle = {

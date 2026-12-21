@@ -237,6 +237,26 @@ def merge_value_for_refs(observation, refs, refs_complete=True):
     return None
 
 
+def fold_artifact_activity(activity, rows):
+    for row in rows:
+        wid = row.get("workItemId")
+        times = [row.get(key) for key in ("createdAt", "updatedAt")]
+        times = [at for at in times if isinstance(at, (int, float))
+                 and not isinstance(at, bool) and 0 < at < float("inf")]
+        if wid and times:
+            activity[wid] = max(activity.get(wid, 0), *times)
+
+
+class ArtifactActivity:
+    """Fold a paged artifact read without retaining the individual rows."""
+
+    def __init__(self):
+        self.activity = {}
+
+    def add(self, rows):
+        fold_artifact_activity(self.activity, rows)
+
+
 class ArtifactInventory(Inventory):
     """Artifact history contributes only a per-item activity maximum."""
 
@@ -246,15 +266,15 @@ class ArtifactInventory(Inventory):
         self.released = False
 
     def refresh_activity(self, *, replace=False):
-        activity = {} if replace else dict(self.activity)
-        for row in self.rows.values():
-            wid = row.get("workItemId")
-            times = [row.get(key) for key in ("createdAt", "updatedAt")]
-            times = [at for at in times if isinstance(at, (int, float))
-                     and not isinstance(at, bool) and 0 < at < float("inf")]
-            if wid and times:
-                activity[wid] = max(activity.get(wid, 0), *times)
-        self.activity = activity
+        if replace:
+            self.activity = {}
+        fold_artifact_activity(self.activity, self.rows.values())
+
+    def read_activity(self, activity, *, complete, at, source):
+        self.read([], complete=complete, at=at, source=source)
+        for wid, timestamp in activity.items():
+            self.activity[wid] = max(self.activity.get(wid, 0), timestamp)
+        self.release_rows()
 
     def read(self, rows, *, complete, at, source):
         super().read(rows, complete=complete, at=at, source=source)

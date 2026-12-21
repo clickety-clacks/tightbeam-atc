@@ -2175,8 +2175,15 @@ class LiveService:
         self.metrics["targetedReads"] += 1
         if resource in HISTORIES and scope is not None:
             key = None  # Discarded identities require an authoritative scoped fold.
-        if resource == "artifacts" and self.model.inventory(resource, scope).released:
-            key = None
+        if resource == "artifacts":
+            whole = ("artifacts", scope, None)
+            current = self.reads.active.get(whole[:2])
+            if (self.model.inventory(resource, scope).released
+                    or whole in self.reads.pending or whole in self.read_retries
+                    or (current is not None and current[0] == whole)):
+                key = None
+                if whole in self.read_retries:
+                    return
         self.reads.schedule(resource, scope, key, priority=True)
 
     def _apply_assignment_notice(self, notice, key, payload, *, defer_contribution=False):
@@ -2550,9 +2557,16 @@ class LiveService:
             self.version = value
             self.policies = policies_for(value)
             self.payload_warning = payload_policy_warning(value)
-            # Released assignment identities are no longer a usable discovery
-            # source after an outage. Reload them before resolving missed work.
-            self.rebuild(resume=self.cycle is not None and not self.model.closed_sources_released)
+            if self.cycle is not None and self.model.closed_sources_released:
+                # Recover membership from its authoritative source before
+                # discovering released scopes. Preserve other completed reads.
+                # Restored contributions still require their existing scoped
+                # confirmation when membership brings them back into scope.
+                for scope in BASE_SCOPES:
+                    self.model.inventory(*scope).invalidate()
+                self.cycle["seen"].update(BASE_SCOPES)
+                self.cycle["pending"].update(BASE_SCOPES)
+            self.rebuild(resume=self.cycle is not None)
             self._ensure_retired_activity()
         elif kind == "lost":
             was_connected = self.connected

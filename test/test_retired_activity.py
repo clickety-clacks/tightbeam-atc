@@ -362,6 +362,23 @@ class RetiredActivityTest(unittest.TestCase):
             service._publish()
             self.assertEqual(900000, service.snapshot()['items'][0]['latestActivityAt'])
 
+    def test_compacted_reconnect_refreshes_membership_without_replaying_confirmed_history(self):
+        with patch('atc_service.now_ms', return_value=1000000):
+            gateway = self.gateway(False)
+            service = self.load(gateway)
+            self.assertTrue(service.model.closed_sources_released)
+            message_scope = ('messages', 'agent s_author')
+            self.assertTrue(service.model.inventory(*message_scope).complete)
+            service._handle('lost', 'test outage')
+            gateway.calls.clear()
+            service._handle('ready', {'version': '0.1.11', 'build': 1, 'sha': 'test'})
+            self.drain(service)
+            service._publish()
+            self.assertIn(('read', 'assignments', None), gateway.calls)
+            self.assertNotIn(('read', *message_scope), gateway.calls)
+            self.assertEqual('live', service.snapshot()['freshness']['state'])
+            self.assertIsNotNone(service.snapshot()['freshness']['lastCompleteAt'])
+
     def test_recovery_does_not_duplicate_a_pending_session_collection(self):
         with patch('atc_service.now_ms', return_value=1000000):
             gateway = self.gateway(True)

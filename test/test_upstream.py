@@ -104,6 +104,30 @@ class ReadCompletionTest(unittest.TestCase):
         self.assertEqual([{"id": "a"}], result.rows)
         self.assertEqual(2, result.page)
 
+    def test_artifact_inventory_folds_production_scale_pages_and_marks_failed_walk_partial(self):
+        def request(path):
+            url = urlsplit(path)
+            self.assertEqual("/api/artifacts", url.path)
+            query = parse_qs(url.query)
+            offset = int(query.get("after", ["0"])[0])
+            end = min(offset + 500, 162_500)
+            return page([{"artifactId": str(i), "workItemId": f"item-{i % 100}",
+                          "updatedAt": i + 1} for i in range(offset, end)],
+                        end < 162_500, str(end), offset > 0)
+
+        self.gateway.request = request
+        result = self.gateway.read("artifacts")
+        self.assertTrue(result.complete)
+        self.assertEqual([], result.rows)
+        self.assertEqual(325, result.page)
+        self.assertEqual(162_500, result.folded.activity["item-99"])
+        self.assertEqual(100, len(result.folded.activity))
+        self.gateway.request = Mock(side_effect=[request("/api/artifacts"), TimeoutError()])
+        result = self.gateway.read("artifacts")
+        self.assertFalse(result.complete)
+        self.assertEqual(500, result.folded.activity["item-99"])
+        self.gateway.cli.read.assert_not_called()
+
     def test_missing_or_repeated_cursor_cannot_certify_absence(self):
         self.gateway.request = Mock(side_effect=[
             page([{"id": "a"}], True, "cursor"),

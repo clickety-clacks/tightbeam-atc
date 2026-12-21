@@ -235,13 +235,15 @@ class Gateway:
     def read(self, resource, scope=None):
         if resource in {"work-items", "sessions", "decision-requests"}:
             return self.collection("/api/" + resource)
+        if resource == "artifacts":
+            from atc_evidence import ArtifactActivity
+            return self.collection("/api/artifacts", fold=ArtifactActivity())
         if resource in {"turns", "wakes", "messages"}:
             return self.collection("/api/sessions/" + quote(scope, safe="") + "/" + resource)
         source = {
             "assignments": "cli:assignments --state all",
             "attests": "cli:attests " + str(scope),
             "roles": "cli:list.roles",
-            "artifacts": "cli:artifacts",
         }.get(resource, resource)
         try:
             if resource == "assignments":
@@ -265,8 +267,6 @@ class Gateway:
                 source = "cli:work-item-trace"
             elif resource == "roles":
                 rows = self.command("role-list")["roles"]
-            elif resource == "artifacts":
-                rows = self.command("artifacts")["artifacts"]
             else:
                 raise ValueError("unsupported resource")
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):

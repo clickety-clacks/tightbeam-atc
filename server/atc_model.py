@@ -1216,8 +1216,11 @@ class EvidenceModel:
                                                  if k not in self._work_item_order)
                     for wid in incoming:
                         self.older_items.pop(wid, None)
-        inventory.read(
-            result.rows, complete=result.complete, at=result.at, source=result.source)
+        if resource == "artifacts" and result.folded is not None:
+            inventory.read_activity(result.folded.activity, complete=result.complete,
+                                    at=result.at, source=result.source)
+        else:
+            inventory.read(result.rows, complete=result.complete, at=result.at, source=result.source)
         if resource == "work-items":
             self.retain_item_provenance()
         if resource == "assignments" and result.complete:
