@@ -342,15 +342,23 @@ class ReadQueue:
 
     def pump(self):
         while len(self.active) < self.workers:
-            eligible = [job for job in self.pending if job[:2] not in self.active]
-            if not eligible:
+            # Give history one of the reconciliation slots even while active
+            # confirmations and notices are continuously replenished.
+            slot = self.dispatched % 8
+            ranks = (2, 1, 0)
+            if slot == 3:
+                ranks = (1, 0, 2)
+            elif slot == 7:
+                ranks = (0, 1, 2)
+            job, best = None, len(ranks)
+            for candidate, candidate_priority in self.pending.items():
+                rank = ranks[candidate_priority]
+                if rank < best and candidate[:2] not in self.active:
+                    job, best = candidate, rank
+                    if best == 0:
+                        break
+            if job is None:
                 break
-            # Notices go first, then active confirmations, then terminal
-            # rotation. Every fourth dispatch admits reconciliation even under
-            # sustained notices; active scopes take that slot before history.
-            background = [job for job in eligible if self.pending[job] < 2]
-            choices = background if background and self.dispatched % 4 == 3 else eligible
-            job = max(choices, key=lambda candidate: self.pending[candidate])
             inventory = job[:2]
             priority = self.pending[job]
             del self.pending[job]

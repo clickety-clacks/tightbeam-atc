@@ -140,6 +140,27 @@ class ActiveBackstopTest(unittest.TestCase):
         self.assertEqual([("assignments", None, "notice"), ("attests", "open", None),
                           ("attests", "old", None)], dispatched)
 
+    def test_large_history_queue_progresses_with_sustained_notice_and_active_reads(self):
+        class Gateway:
+            def read(self, resource, scope):
+                return Read([], True, 100, "read")
+
+        self.reads.gateway = Gateway()
+        self.reads.workers = 2
+        for i in range(42_500):
+            self.reads.schedule("attests", f"history-{i}")
+        dispatched = []
+        for i in range(24):
+            self.reads.schedule("attests", f"notice-{i}", priority=True)
+            self.reads.schedule("attests", "open", active=True)
+            self.reads.pump()
+            _, (job, epoch, _) = self.reads.events.get(timeout=2)
+            dispatched.append(job[1])
+            self.reads.finish(job, epoch)
+        self.assertGreaterEqual(dispatched.count("open"), 3)
+        self.assertEqual(["history-0", "history-1", "history-2"],
+                         [scope for scope in dispatched if scope.startswith("history-")])
+
     def test_epoch_retry_preserves_dispatch_priority(self):
         class Gateway:
             def read(self, resource, scope):
