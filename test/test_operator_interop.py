@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from atc_service import FeedCursor
@@ -93,11 +95,34 @@ class OperatorInteropTest(unittest.TestCase):
             # A first scratch client creates its user and main chat session.
             # Its bearer is fixture-only: never passed to Gateway or persisted here.
             device_id = "scratch-session-fixture"
+            device = {"deviceId": device_id, "claimedName": user,
+                      "deviceInfo": {"platform": "test", "model": "fixture"}}
+
+            def setup_post(path, body, token=None):
+                headers = {"Content-Type": "application/json"}
+                if token is not None:
+                    headers["Authorization"] = "Bearer " + token
+                request = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                                 data=json.dumps(body).encode(),
+                                                 headers=headers, method="POST")
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return json.loads(response.read())
+
+            # Newer gateways enroll the device and seed Main over REST and no
+            # longer serve the legacy client socket; older ones have only that socket.
+            try:
+                paired = setup_post("/api/setup/device", device)
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+            else:
+                self.assertEqual(user, paired.get("userId"))
+                seeded = setup_post("/api/setup/main-session", {}, paired.pop("token"))
+                self.assertTrue(seeded.get("sessionKey"))
+                return seeded["sessionKey"]
             with connect(f"ws://127.0.0.1:{port}/ws", proxy=None,
                          ping_interval=None, open_timeout=10) as fixture:
-                fixture.send(json.dumps({"type": "pair_request", "protocolVersion": 1,
-                                         "deviceId": device_id, "claimedName": user,
-                                         "deviceInfo": {"platform": "test", "model": "fixture"}}))
+                fixture.send(json.dumps({"type": "pair_request", "protocolVersion": 1, **device}))
                 paired = json.loads(fixture.recv(timeout=10))
                 self.assertEqual("pair_result", paired.get("type"))
                 self.assertIs(paired.get("success"), True)
