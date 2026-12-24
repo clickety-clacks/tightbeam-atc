@@ -1083,19 +1083,20 @@ class LiveService:
         # A successful read while disconnected is retained as data but marked
         # stale. Re-add those scopes here; completed connected reads stay done.
         for inventory in cycle["seen"]:
-            state = self.model.inventory(*inventory)
-            if state.needs_source_read or not state.complete or state.stale or state.budget_stale:
+            if self._needs_cycle_read(inventory):
                 cycle["pending"].add(inventory)
 
         for inventory in tuple(cycle["pending"]):
             if inventory in waiting_retries or inventory in queued or inventory in active:
                 continue
-            state = self.model.inventory(*inventory)
-            if (not state.needs_source_read and state.complete
-                    and not state.stale and not state.budget_stale):
+            if not self._needs_cycle_read(inventory):
                 cycle["pending"].discard(inventory)
                 continue
             self.reads.schedule(*inventory)
+
+    def _needs_cycle_read(self, scope):
+        state = self.model.inventory(*scope)
+        return state.needs_source_read or not state.complete or state.stale or state.budget_stale
 
     def _retry_incomplete_reads(self):
         now = time.monotonic()
@@ -1114,6 +1115,11 @@ class LiveService:
         self._ensure_retired_activity()
         scopes = self._history_scopes()
         if cycle["mode"] != "interval":
+            if cycle.get("resume", False):
+                # A resumed recovery rereads only missing, incomplete or stale
+                # scopes. Confirmed history keeps its completion credit even
+                # when compaction or membership restoration recreated it.
+                scopes = [s for s in scopes if self._needs_cycle_read(s)]
             self._cycle_add(scopes, repeat=not cycle.get("resume", False))
             return
         needed = set(scopes)

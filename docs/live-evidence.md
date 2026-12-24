@@ -97,7 +97,12 @@ completeness of its collection. Unknown schema versions fail the read.
 
 Disconnects, missing sequence numbers, protocol errors and stalled heartbeat
 delivery mark evidence stale. Reconnection starts a fresh subscription and
-rebuild. Rolling interval reconciliation recovers unannounced corrections,
+resumes recovery. The resumed recovery rereads only missing, incomplete or
+stale scopes. Completely confirmed history keeps its completion credit, marked
+unconfirmed since the outage until its next complete read. This includes closed
+history that was compacted and then restored by a membership read; such
+restoration does not add rereads to recovery or to the interval budget.
+Rolling interval reconciliation recovers unannounced corrections,
 topology changes, repairs and lost notices. An unfinished reconciliation does not
 overlap another interval. Normal interval reads do not invalidate the entire map;
 failed scopes retain their rows as stale or unknown. A disconnected feed still

@@ -620,11 +620,12 @@ class AssignmentHoldPublicationTest(unittest.TestCase):
         self.assertTrue(held.conflict)
         self.assertTrue(held.producer_recovery)
         self.assert_retained(prior_item, self.item(self.service.current), 6000)
-        # Complete global membership also restores last's history scope.
-        # Its required confirmation and P recovery may dispatch in either order.
-        remaining = {('attests', 'last', None), producer_job}
+        # Complete global membership also restores last's history scope from
+        # its complete contribution. That confirmed scope keeps its credit, so
+        # only P recovery is dispatched.
+        remaining = {producer_job}
         self.assertEqual(calls, self.gateway.calls)
-        for _ in range(2):
+        for _ in range(1):
             self.assertEqual(remaining, set(self.service.reads.pending))
             self.assertFalse(self.service.reads.active)
             self.service.reads.pump()
@@ -650,9 +651,8 @@ class AssignmentHoldPublicationTest(unittest.TestCase):
         self.assertFalse(self.service.reads.active)
         self.settle()
         self.assertEqual(calls, self.gateway.calls[:len(calls)])
-        self.assertCountEqual([('read', 'attests', 'last'),
-                               ('detail', 'assignments', None, 'first')],
-                              self.gateway.calls[len(calls):])
+        self.assertEqual([('detail', 'assignments', None, 'first')],
+                         self.gateway.calls[len(calls):])
         self.assert_retained(prior_item, self.item(self.service.current), 6000)
         held = self.service.assignment_holds.assignments['open']
         self.assertTrue(held.conflict)
