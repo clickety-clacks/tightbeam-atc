@@ -127,5 +127,50 @@ class RecoveryCycleTest(unittest.TestCase):
                           if str(scope[1]).startswith('closed-')})
 
 
+    def test_reconnect_during_open_interval_keeps_confirmed_history(self):
+        service = self.start()
+        self.drain(service)
+        service._publish()
+        self.assertIsNotNone(service.last_complete)
+        # The next interval opens with only its base scopes seen; a feed loss
+        # turns that open cycle into a resumed recovery.
+        service.rebuild(recovery=False)
+        self.assertEqual('interval', service.cycle['mode'])
+        service._handle('lost', 'test outage')
+        self.assertEqual('recovery', service.cycle['mode'])
+        self.gateway.calls.clear()
+        service._handle('ready', READY)
+        self.drain(service)
+        service._publish()
+        self.assertIn(('read', 'assignments', None), self.gateway.calls)
+        self.assertEqual([], self.closed_history_reads())
+        self.assertFalse([call for call in self.gateway.calls
+                          if call[:2] in {('read', 'turns'), ('read', 'wakes'), ('read', 'messages')}])
+        self.assertIsNone(service.cycle)
+        self.assertEqual('live', service.snapshot()['freshness']['state'])
+
+    def test_failed_detail_read_during_recovery_is_reconfirmed_before_settle(self):
+        service = self.start()
+        while not all(service.model.inventory(resource).complete for resource in (
+                'work-items', 'sessions', 'assignments', 'decision-requests')):
+            self.step(service)
+        self.assertIsNotNone(service.cycle)
+        # A notice names a decision request whose detail read then fails.
+        # The failure marks the whole decision-request collection stale.
+        service.change({'resource': 'decision requests', 'op': 'upsert',
+                        'class': 'decision_request.ruled',
+                        'refs': {'decisionRequestId': 'unavailable'}})
+        self.drain(service)
+        service._publish()
+        self.assertIn(('detail', 'decision-requests', None, 'unavailable'), self.gateway.calls)
+        self.assertEqual(2, self.gateway.calls.count(('read', 'decision-requests', None)))
+        inventory = service.model.inventory('decision-requests')
+        self.assertTrue(inventory.complete)
+        self.assertFalse(inventory.stale)
+        self.assertIsNone(service.cycle)
+        freshness = service.snapshot()['freshness']
+        self.assertEqual('live', freshness['state'])
+        self.assertEqual(1000000, freshness['lastCompleteAt'])
+
 if __name__ == '__main__':
     unittest.main()

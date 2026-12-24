@@ -1989,6 +1989,10 @@ class LiveService:
                     self.model.capture_assignment_contributions(items={owner})
         else:
             self.model.detail(resource, scope, result)
+            if self.cycle and self.model.inventory(resource, scope).stale:
+                # A failed or conflicting row read leaves its whole scope
+                # stale. Reconfirm that scope before the open cycle settles.
+                self._cycle_add([(resource, scope)], repeat=True)
         if resource == "turns" and scope is not None and result.complete:
             if self.model.closed_sources_released:
                 for turn in self.model.summary("turns", scope)["live"]:

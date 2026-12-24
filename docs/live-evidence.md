@@ -93,7 +93,9 @@ read path, even when their resource policy is enabled.
 All pages must succeed before a collection replaces its inventory. An
 incomplete read retains previous rows, records stale evidence, and cannot
 prove absence. A successful detail read establishes that row only, never the
-completeness of its collection. Unknown schema versions fail the read.
+completeness of its collection. A failed or conflicting detail read marks its
+collection stale; during a bootstrap, recovery or interval cycle, that
+collection is read again before the cycle settles. Unknown schema versions fail the read.
 
 Disconnects, missing sequence numbers, protocol errors and stalled heartbeat
 delivery mark evidence stale. Reconnection starts a fresh subscription and
