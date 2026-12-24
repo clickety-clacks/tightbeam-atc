@@ -1,4 +1,4 @@
-"""Membership reconstruction retains facts without canceling scoped discovery."""
+"""Membership reconstruction retains facts; only unconfirmed folds need scoped discovery."""
 from copy import deepcopy
 from pathlib import Path
 import sys
@@ -14,48 +14,53 @@ from publication_assertions import assert_publication_equal
 
 
 class AttestReconstructionTest(unittest.TestCase):
-    def contribution(self, rows):
+    def contribution(self, rows, *, stale=False):
         inventory = HistoryInventory('attests')
         fold = HistoryFold('attests', 100, ())
         fold.add(rows)
         inventory.read_fold(fold, complete=True, at=100, source='cli:attests first')
+        if stale:
+            inventory.invalidate()
         return AssignmentContribution.capture(dict(id='first', workItemId='work',
             state='closed', closedAt=50), inventory, 0)
 
-    def test_retained_empty_and_nonempty_folds_do_not_complete_discovery(self):
+    def test_retained_folds_keep_completion_unless_stale(self):
         for rows in ([], [dict(id='old', kind='progress', ts=10, bySession='author',
                               commitRefs=[{'commit': 'old'}])]):
-            with self.subTest(empty=not rows):
-                contribution = self.contribution(rows)
-                inventory = HistoryInventory('attests')
-                self.assertTrue(inventory.restore_attest_contribution(contribution))
-                self.assertTrue(inventory.needs_source_read)
-                self.assertEqual(contribution.evidence.publication(), inventory.evidence())
-                self.assertEqual(contribution.detail_fingerprint, inventory.fingerprint)
-                live = dict(id='live', kind='progress', ts=200, bySession='author', commitRefs=[])
-                self.assertTrue(inventory.payload(live, at=201, source='feed:attest.filed',
-                                                  policy='immutable'))
-                self.assertTrue(inventory.needs_source_read)
-                self.assertEqual(len(rows) + 1, inventory.folded['count'])
-                partial = HistoryFold('attests', 202, ())
-                inventory.read_fold(partial, complete=False, at=202, source='cli:attests first')
-                self.assertFalse(inventory.needs_source_read)
-                self.assertFalse(inventory.complete)
-                self.assertTrue(inventory.stale)
-                self.assertEqual(len(rows) + 1, inventory.folded['count'])
-                self.assertEqual(200, inventory.folded['authors']['author'])
-                # A failed read is now owned by the existing retry path, not
-                # discovery. Restoring older provenance cannot hide its failure.
-                held = deepcopy(inventory.__dict__)
-                self.assertFalse(inventory.restore_attest_contribution(contribution))
-                self.assertEqual(held, inventory.__dict__)
-                complete = HistoryFold('attests', 203, ())
-                complete.add([*rows, live])
-                inventory.read_fold(complete, complete=True, at=203, source='cli:attests first')
-                self.assertEqual(len(rows) + 1, inventory.folded['count'])
-                self.assertTrue(inventory.complete)
-                self.assertFalse(inventory.stale)
-                self.assertFalse(inventory.needs_source_read)
+            for stale in (False, True):
+                with self.subTest(empty=not rows, stale=stale):
+                    contribution = self.contribution(rows, stale=stale)
+                    inventory = HistoryInventory('attests')
+                    self.assertTrue(inventory.restore_attest_contribution(contribution))
+                    # Confirmed history keeps its credit; stale history still
+                    # needs its scoped read.
+                    self.assertEqual(stale, inventory.needs_source_read)
+                    self.assertEqual(contribution.evidence.publication(), inventory.evidence())
+                    self.assertEqual(contribution.detail_fingerprint, inventory.fingerprint)
+                    live = dict(id='live', kind='progress', ts=200, bySession='author', commitRefs=[])
+                    self.assertTrue(inventory.payload(live, at=201, source='feed:attest.filed',
+                                                      policy='immutable'))
+                    self.assertEqual(stale, inventory.needs_source_read)
+                    self.assertEqual(len(rows) + 1, inventory.folded['count'])
+                    partial = HistoryFold('attests', 202, ())
+                    inventory.read_fold(partial, complete=False, at=202, source='cli:attests first')
+                    self.assertFalse(inventory.needs_source_read)
+                    self.assertFalse(inventory.complete)
+                    self.assertTrue(inventory.stale)
+                    self.assertEqual(len(rows) + 1, inventory.folded['count'])
+                    self.assertEqual(200, inventory.folded['authors']['author'])
+                    # A failed read is now owned by the existing retry path, not
+                    # discovery. Restoring older provenance cannot hide its failure.
+                    held = deepcopy(inventory.__dict__)
+                    self.assertFalse(inventory.restore_attest_contribution(contribution))
+                    self.assertEqual(held, inventory.__dict__)
+                    complete = HistoryFold('attests', 203, ())
+                    complete.add([*rows, live])
+                    inventory.read_fold(complete, complete=True, at=203, source='cli:attests first')
+                    self.assertEqual(len(rows) + 1, inventory.folded['count'])
+                    self.assertTrue(inventory.complete)
+                    self.assertFalse(inventory.stale)
+                    self.assertFalse(inventory.needs_source_read)
 
     def test_first_partial_read_cannot_erase_a_pre_read_live_notice(self):
         inventory = HistoryInventory('attests')
@@ -84,7 +89,8 @@ class AttestReconstructionTest(unittest.TestCase):
                         self.assertNotIn(('attests', aid), model.inventories)
                     else:
                         inventory = model.inventory('attests', aid)
-                        self.assertTrue(inventory.needs_source_read)
+                        self.assertFalse(inventory.needs_source_read)
+                        self.assertTrue(inventory.complete)
                         self.assertEqual(1, inventory.folded['count'])
 
     def test_excluded_source_is_not_restored_from_old_provenance(self):

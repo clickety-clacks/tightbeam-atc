@@ -322,9 +322,11 @@ class HistoryInventory(Inventory):
         """Restore released facts without completing this scope's discovery.
 
         A membership read recreates construction rows, not attest observations.
-        Keep the prior actual observation and fold until the already-required
-        scoped read completes. The flag is scheduling state, not confirmation.
-        Never overwrite an observed/partial inventory or an accepted raw row.
+        Keep the prior actual observation and fold. A complete, non-stale
+        observation keeps its completion credit, like any retained scope; only
+        an incomplete or stale one still needs its scoped read. The flag is
+        scheduling state, not confirmation. Never overwrite an observed/partial
+        inventory or an accepted raw row.
         """
         if (self.resource != 'attests' or self.observed_at is not None
                 or self.rows or self.folded['count'] or self.fingerprint is not None
@@ -340,7 +342,7 @@ class HistoryInventory(Inventory):
         self.confirmed_at = facts['observedAt'] if facts['complete'] else None
         self.unconfirmed_since = facts.get('unconfirmedSince')
         self.source = facts['source']
-        self._restored_source = True
+        self._restored_source = not self.complete or self.stale
         self.data_revision += 1
         return True
 

@@ -178,13 +178,16 @@ class AssignmentNoticeCostTest(unittest.TestCase):
                 service._handle(*service.events.get(timeout=5))
                 inventory = service.model.inventory('attests', 'first')
                 self.assertFalse(service.model.closed_sources_released)
-                self.assertTrue(inventory.needs_source_read)
+                # A complete restored contribution keeps its completion credit;
+                # membership alone does not queue its history again.
+                self.assertFalse(inventory.needs_source_read)
+                self.assertTrue(inventory.complete)
                 self.assertEqual(prior.attests.count, inventory.folded['count'])
                 self.assertEqual(prior.detail_fingerprint, inventory.fingerprint)
-                self.assertIn(('attests', 'first', None), service.reads.pending)
-                # The required read also discovers an eligible append whose
-                # notice was missed. Its count must enter current provenance
-                # before the other construction scopes finish.
+                self.assertNotIn(('attests', 'first', None), service.reads.pending)
+                # A later scoped read (here scheduled directly) also discovers
+                # an eligible append whose notice was missed. Its count must
+                # enter current provenance before other construction scopes finish.
                 gateway.rows['attests', 'first'].append(dict.fromkeys(ATTEST_FIELDS) | dict(
                     id='read-only-append', assignmentId='first', kind='progress',
                     bySession='author', ts=2000, commitRefs=[]))
@@ -201,8 +204,6 @@ class AssignmentNoticeCostTest(unittest.TestCase):
                             return Read([], False, result.at, result.source, 'fixture-partial')
                     return result
                 with patch.object(gateway, 'read', side_effect=read):
-                    # This prioritizes the already discovered scope; it does
-                    # not add a second read or change its epoch.
                     service.reads.schedule('attests', 'first', priority=True)
                     service.reads.pump()
                     self.assertTrue(started.wait(5))
@@ -235,7 +236,7 @@ class AssignmentNoticeCostTest(unittest.TestCase):
                     # it cannot promote the refresh to a full item read.
                     self.assertNotIn('work', service.model.item_assignment_pending)
                     self.assertTrue(inventory.stale)
-                    self.assertTrue(inventory.needs_source_read)
+                    self.assertIn(('attests', 'first', None), service.read_retries)
                     self.settle(service)
                     self.assertEqual(prior.attests.count + 1,
                         service.model.item_contributions.entries['first'].attests.count)
