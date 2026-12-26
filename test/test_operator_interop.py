@@ -18,6 +18,36 @@ from atc_service import FeedCursor
 from atc_upstream import Gateway, PackagedCLI
 
 
+def stop_detached_workers(root):
+    # On Linux, Erlang ports can give npm its own OS process group. Its
+    # working directory is inside this fixture even after the gateway exits.
+    proc = Path("/proc")
+    if not proc.is_dir() or not hasattr(os, "pidfd_open"):
+        return
+    deadline = time.monotonic() + 15
+    while True:
+        found = False
+        for entry in proc.glob("[0-9]*"):
+            try:
+                fd = os.pidfd_open(int(entry.name))
+            except (ProcessLookupError, PermissionError):
+                continue
+            try:
+                cwd = (entry / "cwd").readlink()
+                if cwd.is_relative_to(root):
+                    found = True
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                pass
+            finally:
+                os.close(fd)
+        if not found:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Scratch gateway workers did not exit")
+        time.sleep(0.1)
+
+
 @unittest.skipUnless(os.environ.get("ATC_INTEROP_PACKAGE"),
                      "requires an explicit gateway package for scratch interoperability")
 class OperatorInteropTest(unittest.TestCase):
@@ -67,6 +97,7 @@ class OperatorInteropTest(unittest.TestCase):
                 except ProcessLookupError:
                     pass
                 process.wait(timeout=5)
+                stop_detached_workers(root)
         self.addCleanup(stop)
         cli_path = str(package / "bin/tightbeam")
         user = "scratch-reader"
