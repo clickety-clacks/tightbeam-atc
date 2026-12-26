@@ -3,17 +3,20 @@
 set -eo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+mkdir "$work/source"
 if [[ -n "${ORG_E2E_INPUTS:-}" ]]; then
     source "$HOME/.config/tightbeam-test/env.sh"
     export NODE_PATH=/opt/e2e/playwright-1.58.2/node_modules
-    mkdir "$work/source"
-    tar -xf "$ORG_E2E_INPUTS/source.tar" -C "$work/source"
-    echo "ATC revision $(git get-tar-commit-id < "$ORG_E2E_INPUTS/source.tar")"
-    cd "$work/source"
+    archive="$ORG_E2E_INPUTS/source.tar"
 else
     cd "$(dirname "$0")/.."
-    echo "ATC revision $(git rev-parse HEAD)"
+    archive="$work/source.tar"
+    git archive --format=tar HEAD > "$archive"
 fi
+revision=$(git get-tar-commit-id < "$archive")
+echo "ATC revision $revision"
+tar -xf "$archive" -C "$work/source"
+cd "$work/source"
 export TMPDIR="$work/tmp" GIT_CONFIG_GLOBAL="$work/gitconfig"
 mkdir -p "$TMPDIR"
 git config --global user.email ci@example.invalid

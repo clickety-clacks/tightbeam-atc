@@ -65,10 +65,11 @@ to main. The journeys job runs these paths from the checked-out revision:
 | --- | --- |
 | Browser viewer and HTTP service | Chromium opens the served page, saves a search, reloads and reopens the card, then deletes it and checks the HTTP inventory. |
 | Service, model and upstream adapter | The current stable gateway package runs in a scratch base. The existing interop wrapper exercises inventories, history and feed delivery and runs the full native suite. |
+| Source package and operator skill | Unpack the committed Git archive, install its skill in scratch, follow the documented help and state reads against loopback, then open the packaged viewer. The example systemd unit is deployment documentation. |
 | Release tooling | Native release-gate tests exercise evidence and review checks. Draft verification runs both supported gateway versions through the same package verifier. |
 
 For a shared Linux guest, point `ORG_E2E_RUNNER` at the Ops shared
-`org-e2e` executable and run `./org-e2e/run`. It archives committed HEAD
+`org-e2e` executable and run `./org-e2e/run`. It initializes the shared scaffold in a fresh staging directory, archives committed HEAD
 and submits the archive and journey to the allocator. The guest supplies
 Node, Chromium, Python and a supported harness CLI. It needs outbound access
 for Python dependencies and public release assets. The job logs the ATC and
