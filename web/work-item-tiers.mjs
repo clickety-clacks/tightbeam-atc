@@ -164,53 +164,41 @@ const idOrder = (left, right) => left.id < right.id ? -1 : left.id > right.id ? 
 
 // Preserve detached-agent and unaffected side-area coordinates from the prior layout.
 // These legacy membership facts never place open items in the rendered scene.
-function legacyPlacement(item, agentsById) {
-  if (item?.state !== 'open') return null;
-  const placement = classifyWorkItemPlacement({...item, merged:false}, agentsById);
-  if (placement?.tier !== 'perimeter' || item.holders?.length) return placement;
+function legacyTier(item, placement) {
+  if (placement.tier !== 'perimeter' || item.holders?.length) return placement.tier;
   const summaryKnown = typeof item.started === 'boolean'
     && item.evidence?.summary?.status === 'known' && item.evidence.summary.complete === true;
   const neverStarted = summaryKnown ? !item.started
     : item.assignments?.open === 0 && item.assignments?.terminal === 0;
-  return neverStarted ? {...placement, tier:'cloud'} : placement;
+  return neverStarted ? 'cloud' : 'perimeter';
 }
 
-function legacyWorkLayout(items, agents, spacing = 2.2) {
+export function prepareWorkTierLayout(items, agents, spacing = 2.2, now = Date.now()) {
   const agentsById = new Map(agents.map(agent => [agent.id, agent]));
   const depths = spawnerAgentDepths(agents);
   const orgRadius = Math.max(0, ...[...depths.values()].map(depth => depth * 12));
   const placements = new Map();
+  const legacyTiers = new Map();
   for (const item of items) {
-    const placement = legacyPlacement(item, agentsById);
-    if (placement) placements.set(item.id, placement);
+    const landedOpen = item.state === 'open' && item.merged === true;
+    const placement = classifyWorkItemPlacement(landedOpen ? {...item, merged:false} : item, agentsById);
+    if (item.state === 'open') legacyTiers.set(item.id, legacyTier(item, placement));
+    if (placement && !landedOpen) placements.set(item.id, placement);
   }
 
-  const cloudItems = items.filter(item => placements.get(item.id)?.tier === 'cloud').slice().sort(idOrder);
-  const perimeterItems = items.filter(item => placements.get(item.id)?.tier === 'perimeter').slice().sort(idOrder);
-  const radiusFor = count => count > 1
-    ? Math.max(orgRadius + 12, spacing / (2 * Math.sin(Math.PI / count)))
+  const perimeterCount = items.filter(item => legacyTiers.get(item.id) === 'perimeter').length;
+  const legacyRingRadius = perimeterCount > 1
+    ? Math.max(orgRadius + 12, spacing / (2 * Math.sin(Math.PI / perimeterCount)))
     : orgRadius + 12;
-  const ringRadius = radiusFor(perimeterItems.length);
-  const minimumSideRadius = ringRadius + 12;
-  const cloudPositions = new Map();
-  const cloudPoints = packedDiscPoints(cloudItems.length, spacing);
-  cloudItems.forEach((item, index) => cloudPositions.set(item.id, {
-    ...cloudPoints[index], texture: (index % 100) * .025,
-  }));
-  const perimeterPositions = new Map();
-  perimeterItems.forEach((item, index) => {
-    const angle = index * Math.PI * 2 / perimeterItems.length;
-    perimeterPositions.set(item.id, {x: Math.cos(angle) * ringRadius, z: Math.sin(angle) * ringRadius});
-  });
-
+  const minimumSideRadius = legacyRingRadius + 12;
   const sideItemBases = new Map(), sidePoints = {parked: [], unknown: []};
   items.forEach((item, index) => {
-    const placement = placements.get(item.id);
-    if (placement?.tier === 'carded' || placement?.tier === 'cloud' || placement?.tier === 'perimeter') return;
+    const tier = legacyTiers.get(item.id);
+    if (tier === 'carded' || tier === 'cloud' || tier === 'perimeter') return;
     const holdersKnown = Array.isArray(item.holders);
     const active = holdersKnown && item.holders.some(id => agentsById.has(id) && !agentsById.get(id).retired);
-    if (active && placement?.tier !== 'unknown') return;
-    const area = placement?.tier === 'unknown' || !holdersKnown ? 'unknown' : 'parked';
+    if (active && tier !== 'unknown') return;
+    const area = tier === 'unknown' || !holdersKnown ? 'unknown' : 'parked';
     const x = (area === 'parked' ? -55 : 55) + (index % 24) * 4.6;
     const z = 62 + Math.floor(index / 24) * 5;
     const scatter = deterministicItemScatter(item.short || item.id);
@@ -237,17 +225,9 @@ function legacyWorkLayout(items, agents, spacing = 2.2) {
   const detachedAgentPositions = new Map([...detachedBases].map(([id, point]) => [id,
     {x: point.x, z: point.z + sideOffsets.detached}]));
 
-  return {agentsById, depths, orgRadius, ringRadius, placements,
-    cloudPositions, perimeterPositions, sideOffsets, sideItemPositions, detachedAgentPositions};
-}
-
-export function prepareWorkTierLayout(items, agents, spacing = 2.2, now = Date.now()) {
-  const layout = legacyWorkLayout(items, agents, spacing);
-  const placements = new Map(items.map(item => [item.id,
-    classifyWorkItemPlacement(item, layout.agentsById)]).filter(([, value]) => value));
   const orphans = items.filter(item => placements.get(item.id)?.tier === 'perimeter').sort(idOrder);
   // The central extent includes detached agents and the attached-item scatter.
-  const graphRadius = Math.max(layout.orgRadius, ...[...layout.detachedAgentPositions.values()]
+  const graphRadius = Math.max(orgRadius, ...[...detachedAgentPositions.values()]
     .map(p => Math.hypot(p.x, p.z))) + 8;
   const innerRadius = graphRadius + 8, outerRadius = innerRadius + 60;
   const perimeterPositions = new Map();
@@ -260,13 +240,14 @@ export function prepareWorkTierLayout(items, agents, spacing = 2.2, now = Date.n
   for (const item of items) {
     if (!itemWindow(item)) continue;
     if (Array.isArray(item.holders) && item.holders.some(id =>
-        layout.agentsById.has(id) && !layout.agentsById.get(id).retired)) continue;
+        agentsById.has(id) && !agentsById.get(id).retired)) continue;
     const scatter = deterministicItemScatter(item.id);
     const radius = graphRadius * Math.min(.85, Math.hypot(scatter.x, scatter.z) / 5.5);
     mainPositions.set(item.id, {x: Math.cos(scatter.phase) * radius,
       z: Math.sin(scatter.phase) * radius});
-    layout.sideItemPositions.delete(item.id);
+    sideItemPositions.delete(item.id);
   }
-  return {...layout, placements, cloudPositions:new Map(), perimeterPositions,
-    mainPositions, innerRadius, outerRadius, ringRadius:outerRadius};
+  return {agentsById, depths, orgRadius, ringRadius:outerRadius, placements,
+    cloudPositions:new Map(), perimeterPositions, sideOffsets, sideItemPositions,
+    detachedAgentPositions, mainPositions, innerRadius, outerRadius};
 }
