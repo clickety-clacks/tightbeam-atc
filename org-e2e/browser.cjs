@@ -14,14 +14,19 @@ async function savedSearch() {
     await page.locator('canvas').first().waitFor();
     await search.fill(query);
     await card.waitFor();
+    const searchId = await card.locator('..').getAttribute('data-id');
+    assert.ok(searchId);
+    const saved = page.locator(`#cards [data-id="${searchId}"]`);
     await page.reload({waitUntil: 'domcontentloaded'});
-    await card.click();
+    await saved.locator('.term').click();
     assert.equal(await search.inputValue(), query);
     const deleted = page.waitForResponse(response =>
       response.request().method() === 'DELETE' && response.url().includes('/api/searches/'));
-    await page.getByRole('button', {name: 'delete saved search'}).click();
+    await saved.getByRole('button', {name: 'delete saved search'}).click();
     assert.equal((await deleted).status(), 200);
-    assert.deepEqual(await (await page.request.get(url + '/api/searches')).json(), []);
+    const inventory = await page.request.get(url + '/api/searches');
+    assert.equal(inventory.status(), 200);
+    assert.ok(!(await inventory.json()).some(row => row.searchId === searchId));
     console.log('Chromium saved, reopened and deleted a search through the ATC service.');
   } finally {
     await browser.close();
