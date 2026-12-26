@@ -229,6 +229,35 @@ def verify_interop_log(text, package, returncode):
             f"Wrong or incomplete interoperability evidence: {package['tag']}")
 
 
+def download_package(release, package, tmp):
+    name = package["package"]
+    data = checked_asset(release, name, TIGHTBEAM)
+    archive = tmp / name
+    archive.write_bytes(data)
+    return archive
+
+
+def test_package(archive, package, source, tmp):
+    name = package["package"]
+    require(digest(archive.read_bytes()) == package["sha256"], f"Package changed: {name}")
+    extracted = tmp / package["tag"]
+    extracted.mkdir()
+    subprocess.run(["tar", "-xzf", archive, "-C", extracted], check=True)
+    gateways = list(extracted.glob("*/bin/tightbeam-gateway"))
+    require(len(gateways) == 1, f"Unexpected package layout: {name}")
+    environment = {key: value for key, value in os.environ.items()
+                   if key not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    log = tmp / "interop.log"
+    with log.open("w") as stream:
+        result = subprocess.run(["./scripts/test-interop.sh", gateways[0].parent.parent,
+                                 package["gateway_source"], package["build"],
+                                 package["version"]], cwd=source, env=environment,
+                                stdout=stream, stderr=subprocess.STDOUT)
+    text = log.read_text()
+    print(text, end="", flush=True)
+    verify_interop_log(text, package, result.returncode)
+
+
 def test_candidate(draft, releases, packages, output):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -239,27 +268,8 @@ def test_candidate(draft, releases, packages, output):
             require(run("git", "rev-parse", "HEAD", cwd=source).decode().strip() == draft["source"],
                     "Wrong ATC checkout")
             for release, package in zip(releases, packages, strict=True):
-                name = package["package"]
-                data = checked_asset(release, name, TIGHTBEAM)
-                require(digest(data) == package["sha256"], f"Package changed: {name}")
-                archive = tmp / name
-                archive.write_bytes(data)
-                extracted = tmp / package["tag"]
-                extracted.mkdir()
-                subprocess.run(["tar", "-xzf", archive, "-C", extracted], check=True)
-                gateways = list(extracted.glob("*/bin/tightbeam-gateway"))
-                require(len(gateways) == 1, f"Unexpected package layout: {name}")
-                environment = {key: value for key, value in os.environ.items()
-                               if key not in {"GH_TOKEN", "GITHUB_TOKEN"}}
-                log = tmp / "interop.log"
-                with log.open("w") as stream:
-                    result = subprocess.run(["./scripts/test-interop.sh", gateways[0].parent.parent,
-                                             package["gateway_source"], package["build"],
-                                             package["version"]], cwd=source, env=environment,
-                                            stdout=stream, stderr=subprocess.STDOUT)
-                text = log.read_text()
-                print(text, end="", flush=True)
-                verify_interop_log(text, package, result.returncode)
+                archive = download_package(release, package, tmp)
+                test_package(archive, package, source, tmp)
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(source)], cwd=ROOT, check=True)
     output.write_text(json.dumps({"candidate": draft, "successful_interop": packages}, indent=2) + "\n")

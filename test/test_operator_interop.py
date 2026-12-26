@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -17,6 +18,36 @@ from atc_service import FeedCursor
 from atc_upstream import Gateway, PackagedCLI
 
 
+def stop_detached_workers(root):
+    # On Linux, Erlang ports can give npm its own OS process group. Its
+    # working directory is inside this fixture even after the gateway exits.
+    proc = Path("/proc")
+    if not proc.is_dir() or not hasattr(os, "pidfd_open"):
+        return
+    deadline = time.monotonic() + 15
+    while True:
+        found = False
+        for entry in proc.glob("[0-9]*"):
+            try:
+                fd = os.pidfd_open(int(entry.name))
+            except (ProcessLookupError, PermissionError):
+                continue
+            try:
+                cwd = (entry / "cwd").readlink()
+                if cwd.is_relative_to(root):
+                    found = True
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                pass
+            finally:
+                os.close(fd)
+        if not found:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Scratch gateway workers did not exit")
+        time.sleep(0.1)
+
+
 @unittest.skipUnless(os.environ.get("ATC_INTEROP_PACKAGE"),
                      "requires an explicit gateway package for scratch interoperability")
 class OperatorInteropTest(unittest.TestCase):
@@ -28,7 +59,7 @@ class OperatorInteropTest(unittest.TestCase):
         expected_build = int(os.environ["ATC_INTEROP_GATEWAY_BUILD"])
         expected_version = os.environ["ATC_INTEROP_GATEWAY_VERSION"]
         # Gateway children can still be writing their caches at teardown.
-        scratch = tempfile.TemporaryDirectory(prefix="atc-interop-", ignore_cleanup_errors=True)
+        scratch = tempfile.TemporaryDirectory(prefix="atc-interop-")
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
         home, base = root / "home", root / "gateway"
@@ -47,15 +78,26 @@ class OperatorInteropTest(unittest.TestCase):
         log = (root / "boot.log").open("wb")
         self.addCleanup(log.close)
         process = subprocess.Popen([str(package / "bin/tightbeam-gateway")],
-                                   cwd=root, env=env, stdout=log, stderr=log)
+                                   cwd=root, env=env, stdout=log, stderr=log,
+                                   start_new_session=True)
         def stop():
-            if process.poll() is None:
-                process.terminate()
+            # Gateway adapter installers can outlive their parent. Stop the
+            # fixture's entire process group before deleting its writable base.
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
                 try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
+                stop_detached_workers(root)
         self.addCleanup(stop)
         cli_path = str(package / "bin/tightbeam")
         user = "scratch-reader"
