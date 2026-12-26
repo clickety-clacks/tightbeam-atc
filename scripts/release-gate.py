@@ -229,12 +229,17 @@ def verify_interop_log(text, package, returncode):
             f"Wrong or incomplete interoperability evidence: {package['tag']}")
 
 
-def test_package(release, package, source, tmp):
+def download_package(release, package, tmp):
     name = package["package"]
     data = checked_asset(release, name, TIGHTBEAM)
-    require(digest(data) == package["sha256"], f"Package changed: {name}")
     archive = tmp / name
     archive.write_bytes(data)
+    return archive
+
+
+def test_package(archive, package, source, tmp):
+    name = package["package"]
+    require(digest(archive.read_bytes()) == package["sha256"], f"Package changed: {name}")
     extracted = tmp / package["tag"]
     extracted.mkdir()
     subprocess.run(["tar", "-xzf", archive, "-C", extracted], check=True)
@@ -263,7 +268,8 @@ def test_candidate(draft, releases, packages, output):
             require(run("git", "rev-parse", "HEAD", cwd=source).decode().strip() == draft["source"],
                     "Wrong ATC checkout")
             for release, package in zip(releases, packages, strict=True):
-                test_package(release, package, source, tmp)
+                archive = download_package(release, package, tmp)
+                test_package(archive, package, source, tmp)
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(source)], cwd=ROOT, check=True)
     output.write_text(json.dumps({"candidate": draft, "successful_interop": packages}, indent=2) + "\n")

@@ -8,4 +8,6 @@ runner=${ORG_E2E_RUNNER:?set ORG_E2E_RUNNER to the shared org-e2e executable}
 python3 "$runner" init "$stage"
 git -C "$root" archive --format=tar HEAD > "$stage/org-e2e/inputs/source.tar"
 tar -xOf "$stage/org-e2e/inputs/source.tar" org-e2e/journey.sh > "$stage/org-e2e/journey.sh"
+(cd "$stage/org-e2e/inputs" && sha256sum source.tar > source.sha256)
+python3 "$root/org-e2e/interop.py" stage "$stage/org-e2e/inputs"
 python3 "$runner" run "$stage" linux "$@"
