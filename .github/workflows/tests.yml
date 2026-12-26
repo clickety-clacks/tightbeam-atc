@@ -22,3 +22,29 @@ jobs:
           git config --global init.defaultBranch main
       - name: Run the suite
         run: ./scripts/test.sh
+
+  journeys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the browser and gateway harness
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tools" playwright@1.58.2 @openai/codex@0.172.0
+          "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install --with-deps chromium
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "NODE_PATH=$RUNNER_TEMP/tools/node_modules" >> "$GITHUB_ENV"
+          npm config set --global cache "$RUNNER_TEMP/atc-npm-cache"
+      - name: Exercise the viewer, service and upstream gateway
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./org-e2e/journey.sh

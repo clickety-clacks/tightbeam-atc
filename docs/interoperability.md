@@ -55,3 +55,26 @@ After the usual release approval, use the same workflow with publication
 enabled, the candidate pull request number, and the login that posted the confirmation. The workflow reruns compatibility
 and verifies the reviewer comment for the exact result before publishing the
 existing draft. Use this workflow for the publication step.
+
+## Pull request journeys
+
+The tests workflow builds a fresh Linux harness on every pull request and push
+to main. The journeys job runs these paths from the checked-out revision:
+
+| Component | Journey |
+| --- | --- |
+| Browser viewer and HTTP service | Chromium opens the served page, saves a search, reloads and reopens the card, then deletes it and checks the HTTP inventory. |
+| Service, model and upstream adapter | The current stable gateway package runs in a scratch base. The existing interop wrapper exercises inventories, history and feed delivery and runs the full native suite. |
+| Release tooling | Native release-gate tests exercise evidence and review checks. Draft verification runs both supported gateway versions through the same package verifier. |
+
+For a shared Linux guest, point `ORG_E2E_RUNNER` at the Ops shared
+`org-e2e` executable and run `./org-e2e/run`. It archives committed HEAD
+and submits the archive and journey to the allocator. The guest supplies
+Node, Chromium, Python and a supported harness CLI. It needs outbound access
+for Python dependencies and public release assets. The job logs the ATC and
+gateway revisions and journey results. The allocator removes the guest overlay
+and staged inputs. CI uses the same journey with a fresh checkout.
+
+For each code change, the independent modifier identifies the changed behavior
+and its journey on the PR, adds assertions where coverage is missing, and
+reports the tested revision, results and any skipped legs.
