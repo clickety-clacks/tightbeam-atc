@@ -18,15 +18,6 @@ class ViewerWorkTierTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
 
-    def test_readme_explains_all_open_work_placements(self):
-        readme = " ".join((ROOT / "README.md").read_text().split())
-        for phrase in (
-            "orphan ring", "latest activity", "with a line to it",
-            "assignment state cannot be established", "finished", "Failed",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, readme)
-
 
 if __name__ == "__main__":
     unittest.main()

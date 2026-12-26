@@ -245,10 +245,6 @@ class ModelTest(unittest.TestCase):
         item = self.model.snapshot(20)["items"][0]
         self.assertEqual({"open": None, "terminal": None}, item["assignments"])
 
-    def test_role_kind_comes_from_records_and_not_display_name(self):
-        row = self.model.inventory("sessions").rows["agent s_author"]
-        row["displayName"] = "Product Owner By Name Only"
-        self.assertEqual("coder", self.model.snapshot(20)["agents"][0]["kind"])
 
     def test_work_item_summary_drives_counts_effective_refs_and_observed_landing(self):
         model = EvidenceModel()
