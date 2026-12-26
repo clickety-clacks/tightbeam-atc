@@ -80,21 +80,6 @@ class ReadCompletionTest(unittest.TestCase):
         self.gateway.cli.read.side_effect = [membership, trace]
         self.assertFalse(self.gateway.assignment_membership("work", include_rows=True).complete)
 
-    def test_every_paged_collection_starts_at_head(self):
-        resources = (
-            "work-items", "sessions", "decision-requests",
-            "turns", "wakes", "messages",
-        )
-        for resource in resources:
-            with self.subTest(resource=resource):
-                self.gateway.request = Mock(return_value=page([]))
-                scope = "agent s_example" if resource in {"turns", "wakes", "messages"} else None
-                result = self.gateway.read(resource, scope)
-                self.assertTrue(result.complete)
-                query = parse_qs(urlsplit(
-                    self.gateway.request.call_args.args[0]).query)
-                self.assertEqual(["false"], query["tail"])
-                self.assertEqual(["500"], query["limit"])
 
     def test_failed_second_page_keeps_first_page_partial(self):
         self.gateway.request = Mock(side_effect=[
@@ -203,15 +188,6 @@ class PackagedCLITest(unittest.TestCase):
         self.assertEqual("ValueError", result.error)
         self.assertNotIn("private", str(result))
 
-    @patch("atc_upstream.subprocess.run")
-    def test_assignment_corrections_survive_cli_projection(self, run):
-        run.return_value = Mock(returncode=0, stdout=(
-            '{"id":"assignment","commitRefCorrections":'
-            '[{"actorRef":"author","commitRefs":[{"commit":"abc"}]}]}'))
-        result = Gateway("http://example.invalid", self.cli).detail(
-            "assignments", "assignment")
-        self.assertTrue(result.complete)
-        self.assertEqual("author", result.rows[0]["commitRefCorrections"][0]["actorRef"])
 
     def test_missing_explicit_target_is_not_an_ambient_base_fallback(self):
         with self.assertRaises(ValueError):

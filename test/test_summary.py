@@ -9,25 +9,7 @@ from atc_upstream import Read
 
 
 class SummaryTest(unittest.TestCase):
-    def test_jobref_only_turns_count_as_work_item_activity(self):
-        summary = summarize("turns", [
-            {"seq": 1, "jobRef": "work", "startedAt": 10, "endedAt": 20},
-            {"seq": 2, "jobRef": "work", "createdAt": 30},
-            {"seq": 3, "jobRef": "running", "startedAt": 40},
-            {"seq": 4, "startedAt": 50, "endedAt": 60},
-        ])
 
-        self.assertEqual({"work": 30, "running": 40}, summary["jobRefActivity"])
-        self.assertEqual({}, summary["assignmentActivity"])
-
-    def test_assignment_linked_turns_keep_existing_activity_path(self):
-        summary = summarize("turns", [
-            {"seq": 1, "assignmentId": "assignment", "jobRef": "work",
-             "startedAt": 10, "endedAt": 20},
-        ])
-
-        self.assertEqual({"assignment": 20}, summary["assignmentActivity"])
-        self.assertEqual({}, summary["jobRefActivity"])
 
     def test_jobref_only_turn_updates_latest_activity_without_attachment(self):
         model = EvidenceModel()

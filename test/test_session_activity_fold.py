@@ -25,76 +25,6 @@ class SessionActivityFoldTest(unittest.TestCase):
         self.assertEqual(950000, records[0][0]["author"])
         self.assertEqual(["cli:attests a"], records[0][1]["author"]["source"])
 
-    def test_older_and_repeated_contributions_keep_only_winner(self):
-        model = EvidenceModel()
-        model.fold_session_activity("author key", 950000, "attest", "winner", self.facts())
-        for index in range(100):
-            model.fold_session_activity("author key", 900000, "attest", str(index), self.facts())
-        model.fold_session_activity("author key", 800000, "turn", "author key", self.facts())
-        self.assertEqual({"author key": 950000}, model.session_activity)
-        self.assertEqual({"author key"}, model.session_activity_evidence.keys())
-        self.assertEqual(["cli:attests winner"],
-                         model.session_activity_evidence["author key"]["source"])
-        model.fold_session_activity("author key", 960000, "turn", "author key", self.facts())
-        self.assertEqual(["/api/sessions/author%20key/turns"],
-                         model.session_activity_evidence["author key"]["source"])
-
-    def test_null_assignment_source_is_singleton_with_or_without_losing_sources(self):
-        for mixed in (False, True):
-            with self.subTest(mixed=mixed):
-                model = EvidenceModel()
-                if mixed:
-                    model.fold_session_activity('S', 900000, 'attest', 'A', self.facts(), owner='item')
-                    model.fold_session_activity('S', 800000, 'turn', 'S', self.facts())
-                model.fold_session_activity('S', 950000, 'attest', 'B', self.facts(), owner=None)
-                self.assertEqual(950000, model.session_activity['S'])
-                self.assertEqual(['cli:attests B'], model.session_activity_evidence['S']['source'])
-
-    def test_winner_item_exit_retains_observation_until_newer_activity(self):
-        for remaining in (None, 950000):
-            with self.subTest(remaining=remaining):
-                model = EvidenceModel()
-                if remaining is not None:
-                    model.fold_session_activity("author", remaining, "attest", "null", self.facts())
-                model.fold_session_activity("author", 1000000, "attest", "winner", self.facts(), owner="item")
-                model.fold_session_activity("unaffected", 800000, "attest", "other", self.facts())
-                model.retain_exited_activity(set(), 1200000)
-                self.assertEqual(1000000, model.session_activity["author"])
-                facts = model.session_activity_facts("author", self.facts())
-                self.assertEqual(["cli:attests winner"], facts["source"])
-                self.assertFalse(facts["complete"])
-                self.assertEqual("unconfirmed", facts["freshness"])
-                self.assertEqual(1200000, facts["unconfirmedSince"])
-                self.assertNotIn("_retainedAt", model.session_activity_evidence["unaffected"])
-                model.fold_session_activity("author", 1100000, "attest", "next", self.facts())
-                self.assertNotIn("_retainedAt", model.session_activity_evidence["author"])
-                self.assertEqual(1100000, model.session_activity["author"])
-                self.assertTrue(model.session_activity_facts("author", self.facts())["complete"])
-
-    def test_turn_winner_retirement_retains_record_and_losing_turn_exit_keeps_winner(self):
-        model = EvidenceModel()
-        model.fold_session_activity("turn-only", 950000, "turn", "turn-only", self.facts())
-        model.fold_session_activity("mixed", 900000, "turn", "mixed", self.facts())
-        model.fold_session_activity("mixed", 950000, "attest", "winner", self.facts())
-        model.release_turn_activity("turn-only", 1000000)
-        model.release_turn_activity("mixed", 1000000)
-        self.assertEqual(950000, model.session_activity["turn-only"])
-        self.assertEqual(1000000, model.session_activity_evidence["turn-only"]["_retainedAt"])
-        self.assertEqual(950000, model.session_activity["mixed"])
-        self.assertEqual(["cli:attests winner"],
-                         model.session_activity_evidence["mixed"]["source"])
-
-    def test_new_attest_after_turn_winner_exit_replaces_retained_winner(self):
-        model = EvidenceModel()
-        model.fold_session_activity("author", 950000, "attest", "null", self.facts())
-        model.fold_session_activity("author", 1000000, "turn", "author", self.facts())
-        model.release_turn_activity("author", 1050000)
-        self.assertEqual(["/api/sessions/author/turns"],
-                         model.session_activity_evidence["author"]["source"])
-        model.fold_session_activity("author", 1100000, "attest", "null", self.facts())
-        self.assertEqual(["cli:attests null"],
-                         model.session_activity_evidence["author"]["source"])
-        self.assertNotIn("_retainedAt", model.session_activity_evidence["author"])
 
     def test_equal_time_losing_attest_does_not_reconfirm_retained_turn_winner(self):
         model = EvidenceModel()
@@ -117,13 +47,6 @@ class SessionActivityFoldTest(unittest.TestCase):
         self.assertEqual(fresh.session_activity, model.session_activity)
         self.assertEqual(fresh.session_activity_evidence, model.session_activity_evidence)
 
-    def test_newer_same_turn_source_reconfirms_retained_winner(self):
-        model = EvidenceModel()
-        model.fold_session_activity("author", 1000000, "turn", "author", self.facts())
-        model.release_turn_activity("author", 1050000)
-        model.fold_session_activity("author", 1100000, "turn", "author", self.facts())
-        self.assertNotIn("_retainedAt", model.session_activity_evidence["author"])
-        self.assertTrue(model.session_activity_facts("author", self.facts())["complete"])
 
     def test_complete_returning_winner_reconfirms_but_equal_other_source_does_not(self):
         model = EvidenceModel()

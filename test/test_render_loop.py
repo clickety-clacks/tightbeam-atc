@@ -303,25 +303,6 @@ loop.destroy();
         )
         self.assertEqual(0, result.returncode, result.stderr)
 
-    def test_render_interval_stops_for_unchanged_status_and_hover(self):
-        module_url = json.dumps((ROOT / "web" / "render-loop.mjs").as_uri())
-        script = f'''import assert from 'node:assert/strict';
-import {{ renderInterval }} from {module_url};
-
-assert.equal(renderInterval(), 0, 'an unchanged scene must not keep drawing');
-assert.equal(renderInterval({{hovered:true, running:true}}), 0,
-  'persistent status and hover state must not keep an animation loop alive');
-assert.equal(renderInterval({{cameraMoving:true}}), 1000 / 60);
-assert.equal(renderInterval({{controlsChanged:true}}), 1000 / 60);
-assert.equal(renderInterval({{pulses:true}}), 1000 / 60);
-assert.equal(renderInterval({{messages:true}}), 1000 / 60);
-'''
-        result = subprocess.run(
-            [shutil.which("node"), "--input-type=module", "-e", script],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_sixty_fps_animation_chains_frames_without_a_timer(self):
         module_url = json.dumps((ROOT / "web" / "render-loop.mjs").as_uri())

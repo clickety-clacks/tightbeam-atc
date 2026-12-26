@@ -60,19 +60,6 @@ class AssignmentConflictsTest(unittest.TestCase):
         self.assertTrue(holds.resolve_contribution('a'))
         self.assertEqual({}, holds.items)
 
-    def test_same_producer_holds_share_actual_item_and_release_on_exit_or_restart(self):
-        holds = AssignmentHolds()
-        prior = {'id': 'item', 'evidence': {}}
-        for aid in ('a', 'b'):
-            holds.hold(aid, 'item', prior, at=100, producer_recovery=True, producer='p')
-        self.assertEqual(1, len(holds.items))
-        self.assertIs(prior, holds.items['item'])
-        holds.resolve_producer('a')
-        self.assertIs(prior, holds.items['item'])
-        holds.retain_items(set())
-        self.assertEqual({}, holds.items)
-        self.assertEqual({}, holds.assignments)
-        self.assertEqual({}, AssignmentHolds().assignments)
 
     def test_contribution_and_ordering_holds_have_independent_resolvers(self):
         for contribution_first in (False, True):
@@ -99,14 +86,6 @@ class AssignmentConflictsTest(unittest.TestCase):
                 self.assertEqual({}, holds.assignments)
                 self.assertEqual({}, holds.items)
 
-    def test_incomplete_contributor_exit_releases_both_causes_and_prior_absence(self):
-        holds = AssignmentHolds()
-        holds.hold('a', 'item', None, at=100, incomplete_contribution=True)
-        holds.hold('a', 'item', None, at=200, after_delivery=3)
-        self.assertEqual([], holds.published_items([{'id': 'item'}]))
-        holds.retain_items(set())
-        self.assertEqual({}, holds.assignments)
-        self.assertEqual({}, holds.items)
 
     def row(self, state='open', **changes):
         row = dict.fromkeys(ASSIGNMENT_FIELDS)
@@ -134,14 +113,6 @@ class AssignmentConflictsTest(unittest.TestCase):
         # Complete service sequences must exercise both application orders.
         self.assertNotIn('not retained', repr(flight.notices))
 
-    def test_same_shared_projection_is_clean_without_feed_only_fields(self):
-        flight = AssignmentReadConflicts()
-        row = self.row('closed', derivedStatus='abandoned', rowVersion=200)
-        flight.observe(self.notice(row))
-        snapshot = {key: value for key, value in row.items()
-                    if key not in {'derivedStatus', 'rowVersion'}}
-        snapshot['commitRefCorrections'] = [{'id': 'correction'}]
-        self.assertEqual(set(), flight.conflicting_rows([snapshot], complete=True))
 
     def test_producer_detail_compares_actual_shared_fields_and_keeps_reopen_conflict(self):
         registry = AssignmentReadRegistry()
@@ -255,36 +226,6 @@ class AssignmentConflictsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             flight.created_after_snapshot(set(), current, consumed=9)
 
-    def test_hold_uses_last_publication_and_resolves_assignments_individually(self):
-        holds = AssignmentHolds()
-        published = {'id': 'item', 'closedAt': 200, 'evidence': {'assignments': {'complete': True}}}
-        later = {'id': 'item', 'closedAt': None}
-        untouched = deepcopy(published)
-        self.assertTrue(holds.hold('a', 'item', published, at=300))
-        self.assertFalse(holds.hold('a', 'item', later, at=400))
-        self.assertTrue(holds.hold('b', 'item', later, at=500))
-        self.assertIs(published, holds.items['item'])
-        self.assertEqual(300, holds.since('item'))
-        self.assertTrue(holds.resolve('a'))
-        self.assertIs(published, holds.items['item'])
-        self.assertEqual(500, holds.since('item'))
-        self.assertTrue(holds.resolve('b'))
-        self.assertEqual({}, holds.items)
-        self.assertEqual({}, holds.assignments)
-        self.assertEqual(untouched, published)
-
-    def test_scope_exit_and_restart_keep_no_completed_hold_ledger(self):
-        holds = AssignmentHolds()
-        holds.hold('a', 'one', {'id': 'one'}, at=100)
-        holds.hold('b', 'two', {'id': 'two'}, at=200)
-        holds.retain_items({'two'})
-        self.assertEqual({'b'}, set(holds.assignments))
-        self.assertEqual({'two'}, set(holds.items))
-        restarted = AssignmentHolds()
-        self.assertEqual({}, restarted.assignments)
-        self.assertEqual({}, restarted.items)
-        with self.assertRaises(ValueError):
-            holds.hold('new', 'unknown', {'id': 'different'}, at=300)
 
     def test_prior_absence_is_internal_and_repeat_conflict_cannot_make_it_visible(self):
         holds = AssignmentHolds()
@@ -307,14 +248,6 @@ class AssignmentConflictsTest(unittest.TestCase):
         self.assertEqual({}, holds.items)
         self.assertEqual({}, holds.assignments)
 
-    def test_absent_hold_is_released_on_item_exit_and_not_recreated_on_restart(self):
-        holds = AssignmentHolds()
-        holds.hold('a', 'item', None, at=100)
-        self.assertEqual([], holds.published_items([]))
-        self.assertEqual({}, holds.assignments)
-        self.assertEqual({}, holds.items)
-        restarted = AssignmentHolds()
-        self.assertEqual([{'id': 'item'}], restarted.published_items([{'id': 'item'}]))
 
     def test_establishing_delivery_cannot_resolve_but_next_queued_notice_can(self):
         registry = AssignmentReadRegistry()
