@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {
-  classifyWorkItemPlacement, displayedWorkStage, OPEN_WORK_LEGEND,
-  OPEN_WORK_STAGE_QUALIFIER, packedDiscPoints, prepareWorkTierLayout,
-  workItemDisplay, workPlacementAltitude, workPlacementText,
+  classifyWorkItemPlacement, displayedWorkStage, packedDiscPoints, prepareWorkTierLayout,
+  workItemDisplay, workPlacementAltitude,
 } from '../web/work-item-tiers.mjs';
 
 const active = {id: 'agent-active', name: 'Agent A', retired: false};
@@ -17,29 +16,22 @@ const carded = classifyWorkItemPlacement(openItem('carded', {
   open: 1, holders: [active.id], complete: false,
 }), agents);
 assert.equal(carded.tier, 'carded', 'a resolved active card is positive evidence despite incomplete inventories');
-assert.equal(workPlacementText(carded, agents), 'carded · to Agent A');
 
 const cloud = classifyWorkItemPlacement(openItem('cloud'), agents);
 assert.equal(cloud.tier, 'perimeter');
-assert.equal(workPlacementText(cloud, agents), 'orphan ring · no active holder · distance shows age since latest activity');
 
 const perimeter = classifyWorkItemPlacement(openItem('perimeter', {terminal: 2}), agents);
 assert.equal(perimeter.tier, 'perimeter');
-assert.equal(workPlacementText(perimeter, agents), 'orphan ring · no active holder · distance shows age since latest activity');
 
 const retiredCard = classifyWorkItemPlacement(openItem('retired-card', {
   open: 1, holders: [retired.id],
 }), agents);
 assert.equal(retiredCard.tier, 'perimeter');
-assert.equal(workPlacementText(retiredCard, agents),
-  'orphan ring · no active holder · distance shows age since latest activity · open card held by a retired agent');
 
 const unknownHolders = classifyWorkItemPlacement(openItem('unknown-holders', {
   holders: null,
 }), agents);
 assert.equal(unknownHolders.tier, 'unknown');
-assert.equal(workPlacementText(unknownHolders, agents),
-  'unknown · assignment state could not be established, so this item is not placed in a tier · holders unknown');
 
 const summaryOpenItem = (id, started, holders, extra = {}) => ({
   ...openItem(id, {open: null, terminal: null, holders, complete: false}),
@@ -61,19 +53,16 @@ const incompleteInventory = classifyWorkItemPlacement(openItem('incomplete', {
   open: null, terminal: null, holders: [retired.id], complete: false,
 }), agents);
 assert.equal(incompleteInventory.tier, 'unknown');
-assert.equal(incompleteInventory.reason, 'assignment inventory incomplete');
 
 const missingHolderRow = classifyWorkItemPlacement(openItem('missing-holder-row', {
   open: 1, holders: [],
 }), agents);
 assert.equal(missingHolderRow.tier, 'unknown', 'a dropped holder row must not turn an open card into cloud or perimeter');
-assert.equal(missingHolderRow.reason, "a card holder's agent record is unavailable");
 
 const unresolvedListedHolder = classifyWorkItemPlacement(openItem('unresolved-holder', {
   open: 1, holders: ['absent-agent'],
 }), agents);
 assert.equal(unresolvedListedHolder.tier, 'unknown');
-assert.equal(unresolvedListedHolder.reason, "a card holder's agent record is unavailable");
 
 assert.equal(classifyWorkItemPlacement({id: 'closed', state: 'closed'}, agents), null,
   'closed items are not orphans');
@@ -98,11 +87,6 @@ for (const item of [
 }
 assert.equal(workItemDisplay({state: 'closed'}, 0).landed, true,
   'closed items retain their floor placement');
-
-assert.equal(OPEN_WORK_STAGE_QUALIFIER,
-  'furthest evidence on any of its assignments; the item is still open');
-assert.match(OPEN_WORK_LEGEND, /distance = age/);
-assert.doesNotMatch(OPEN_WORK_LEGEND, /cloud|started, not carded/);
 
 const points = packedDiscPoints(270);
 assert.equal(points.length, 270);

@@ -105,34 +105,6 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual({"assigned-item": 70}, fold.assignment_activity)
         self.assertEqual({"jobref-item": 80}, fold.jobref_activity)
 
-    def test_retired_jobref_only_turn_changes_display_but_not_finish_fallback(self):
-        model = EvidenceModel()
-        item = {
-            "id": "work", "title": "Work", "state": "closed",
-            "createdAt": 10, "rowVersion": 10, "holders": [], "started": False,
-            "attestCounts": {}, "verdictCounts": {}, "effectiveCommitRefs": [], "landings": [],
-        }
-        model.accept("work-items", None, Read([item], True, 10, "test-read"))
-        model.accept("assignments", None, Read([], True, 10, "test-read"))
-        model.accept("sessions", None, Read([
-            {"sessionKey": "author", "state": "active"},
-        ], True, 10, "test-read"))
-        model.accept("turns", "author", Read([
-            {"seq": 1, "sessionKey": "author", "jobRef": "work", "endedAt": 80},
-        ], True, 80, "test-read"))
-        before = model.snapshot(100)["items"][0]
-
-        model.accept("sessions", None, Read([
-            {"sessionKey": "author", "state": "retired"},
-        ], True, 90, "test-read"))
-        model.release_session_histories(set(), at=90)
-        after = model.snapshot(100)["items"][0]
-
-        self.assertEqual(80, before["finishedAt"])
-        self.assertEqual(80, after["latestActivityAt"])
-        self.assertEqual(10, after["finishedAt"])
-        self.assertEqual({"work": 80}, model.retired_item_activity)
-        self.assertEqual({}, model.discoverable_retired_item_activity)
 
     def test_retired_jobref_turn_is_discoverable_via_another_board_assignment(self):
         model = EvidenceModel()

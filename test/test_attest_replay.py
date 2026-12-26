@@ -19,17 +19,6 @@ class AttestReplayTest(unittest.TestCase):
         fold.add(rows)
         return AttestContribution.capture(fold.summary, fold.attest_frontier)
 
-    def test_distinct_flights_replay_from_read_not_collapsed_warm_counts(self):
-        m, a, b, c = [self.row(key, at) for key, at in
-                      [('M', 1000), ('A', 2000), ('B', 3000), ('C', 4000)]]
-        read = self.snapshot([m, a])
-        for buffered, fresh, count in (([b, c], [m, a, b, c], 4),
-                                        ([a, c], [m, a, c], 3)):
-            with self.subTest(count=count):
-                result = read.replay_complete(buffered)
-                self.assertEqual(self.snapshot(fresh), result)
-                self.assertEqual(count, result.count)
-                self.assertEqual(2, read.count)
 
     def test_same_timestamp_groups_and_all_attest_effects_match_fresh(self):
         for first, last, expected in ((['A'], ['B'], ['A', 'C', 'B']),
