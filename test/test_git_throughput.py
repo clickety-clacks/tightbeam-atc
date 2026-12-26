@@ -18,4 +18,3 @@ class ProofThroughputTest(unittest.TestCase):
                   patch.object(resolver, "_probe", side_effect=[None, True]) as probe):
                 self.assertIs(True, resolver._registered_ancestry("a" * 40))
                 self.assertEqual(["first", "second"], [call.args[0] for call in probe.call_args_list])
-
