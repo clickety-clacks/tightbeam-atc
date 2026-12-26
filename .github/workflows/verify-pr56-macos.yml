@@ -1,0 +1,77 @@
+name: Verify PR 56 on macOS
+
+on:
+  push:
+    branches: [verify/atc-pr56-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  native-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e510d95de1a88210d7d46a4a7f2b32aeee679a38
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare exact candidate source and test tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e510d95de1a88210d7d46a4a7f2b32aeee679a38
+          git rev-parse HEAD | tee "$RUNNER_TEMP/tested-revision.txt"
+          uname -sm | tee "$RUNNER_TEMP/tested-platform.txt"
+          mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/scratch" "$RUNNER_TEMP/gateway"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/source"
+          echo "ATC_SOURCE=$RUNNER_TEMP/source" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/scratch/" >> "$GITHUB_ENV"
+          git config --global user.email ci@example.invalid
+          git config --global user.name 'ATC CI'
+          git config --global init.defaultBranch main
+          python3 -m pip install -r requirements.txt
+          npm install --prefix "$RUNNER_TEMP/tools" playwright@1.58.2 @openai/codex@0.172.0
+          "$RUNNER_TEMP/tools/node_modules/.bin/playwright" install chromium
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "NODE_PATH=$RUNNER_TEMP/tools/node_modules" >> "$GITHUB_ENV"
+          npm config set --global cache "$RUNNER_TEMP/npm-cache"
+      - name: Fetch the published native gateway fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gateway"
+          curl --fail --location --silent --show-error \
+            https://github.com/clickety-clacks/tightbeam/releases/download/v0.1.18%2B8571/tightbeam-0.1.18-darwin-aarch64-deed8e9.tgz \
+            --output gateway.tgz
+          echo '321e464714e0416e911355495feb2ee9554ab8a857a87dc3d4169a9667d1312f  gateway.tgz' | shasum -a 256 -c -
+          tar -xzf gateway.tgz
+      - name: Run the existing suite and real gateway interoperability
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$ATC_SOURCE"
+          ./scripts/test-interop.sh "$RUNNER_TEMP/gateway/tightbeam" \
+            deed8e9cd5543bb4153015fdb651893ec85037d8 8571 0.1.18 \
+            2>&1 | tee "$RUNNER_TEMP/native-suite.log"
+      - name: Run the packaged-source browser and operator-skill journey
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$ATC_SOURCE"
+          python3 org-e2e/browser.py 2>&1 | tee "$RUNNER_TEMP/browser-journey.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr56-macos-e510d95
+          path: |
+            ${{ runner.temp }}/tested-revision.txt
+            ${{ runner.temp }}/tested-platform.txt
+            ${{ runner.temp }}/native-suite.log
+            ${{ runner.temp }}/browser-journey.log
