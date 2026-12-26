@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -28,7 +29,7 @@ class OperatorInteropTest(unittest.TestCase):
         expected_build = int(os.environ["ATC_INTEROP_GATEWAY_BUILD"])
         expected_version = os.environ["ATC_INTEROP_GATEWAY_VERSION"]
         # Gateway children can still be writing their caches at teardown.
-        scratch = tempfile.TemporaryDirectory(prefix="atc-interop-", ignore_cleanup_errors=True)
+        scratch = tempfile.TemporaryDirectory(prefix="atc-interop-")
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name)
         home, base = root / "home", root / "gateway"
@@ -47,15 +48,25 @@ class OperatorInteropTest(unittest.TestCase):
         log = (root / "boot.log").open("wb")
         self.addCleanup(log.close)
         process = subprocess.Popen([str(package / "bin/tightbeam-gateway")],
-                                   cwd=root, env=env, stdout=log, stderr=log)
+                                   cwd=root, env=env, stdout=log, stderr=log,
+                                   start_new_session=True)
         def stop():
-            if process.poll() is None:
-                process.terminate()
+            # Gateway adapter installers can outlive their parent. Stop the
+            # fixture's entire process group before deleting its writable base.
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
                 try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
         self.addCleanup(stop)
         cli_path = str(package / "bin/tightbeam")
         user = "scratch-reader"
