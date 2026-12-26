@@ -4,7 +4,8 @@ set -eu
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-runner=${ORG_E2E_RUNNER:?set ORG_E2E_RUNNER to the shared org-e2e executable}
+runner=${ORG_E2E_RUNNER:-$(command -v org-e2e || :)}
+: "${runner:?Set ORG_E2E_RUNNER or add org-e2e to PATH}"
 python3 "$runner" init "$stage"
 git -C "$root" archive --format=tar HEAD > "$stage/org-e2e/inputs/source.tar"
 tar -xOf "$stage/org-e2e/inputs/source.tar" org-e2e/journey.sh > "$stage/org-e2e/journey.sh"

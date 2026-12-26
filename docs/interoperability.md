@@ -68,8 +68,9 @@ to main. The journeys job runs these paths from the checked-out revision:
 | Source package and operator skill | Unpack the committed Git archive, install its skill in scratch, follow the documented help and state reads against loopback, then open the packaged viewer. The example systemd unit is deployment documentation. |
 | Release tooling | Native release-gate tests exercise evidence and review checks. Draft verification runs both supported gateway versions through the same package verifier. |
 
-For a shared Linux guest, point `ORG_E2E_RUNNER` at the Ops shared
-`org-e2e` executable and run `./org-e2e/run`. It initializes the shared scaffold in a fresh staging directory, archives committed HEAD
+For a shared Linux guest, run `./org-e2e/run`. The launcher uses the controller
+path in `ORG_E2E_RUNNER` when set. Otherwise it finds the `org-e2e` executable
+on `PATH`. It initializes the shared scaffold in a fresh staging directory, archives committed HEAD
 and stages the source checksum, exact gateway package and its release identity before submission. The guest supplies
 Node, Chromium, Python and a supported harness CLI. The guest needs outbound access
 for Python dependencies. The submission client fetches public release assets. The job logs the ATC and
