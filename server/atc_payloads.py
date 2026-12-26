@@ -93,9 +93,10 @@ def has_work_item_summary(row):
                                       and not isinstance(ref.get("repo"), str))
             for ref in refs)):
         return False
-    landing_fields = {"repository", "branch", "commit", "headCommit", "pullRequest", "observedAt"}
-    for landing in landings if isinstance(landings, list) else ():
-        if (not isinstance(landing, dict) or not landing_fields <= landing.keys()
+    if not isinstance(landings, list):
+        return False
+    for landing in landings:
+        if (not isinstance(landing, dict) or not _LANDING_FIELDS <= landing.keys()
                 or any(not isinstance(landing.get(field), str) or not landing[field]
                        for field in ("repository", "branch", "commit", "headCommit"))
                 or not isinstance(landing["pullRequest"], int)
@@ -103,7 +104,7 @@ def has_work_item_summary(row):
                 or not isinstance(landing["observedAt"], int)
                 or isinstance(landing["observedAt"], bool) or landing["observedAt"] < 0):
             return False
-    return isinstance(landings, list)
+    return True
 
 
 def required_fields(resource, payload, attest_fields, version=None):
@@ -121,8 +122,7 @@ def required_fields(resource, payload, attest_fields, version=None):
             return None
         return DECISION_FIELDS | ({"returnedBy", "returnReason", "returnedAt"}
                                   if payload["kind"] == "agent" else set())
-    return {"work-items": WORK_ITEM_FIELDS, "sessions": SESSION_FIELDS,
-            "artifacts": ARTIFACT_FIELDS}.get(resource)
+    return {"sessions": SESSION_FIELDS, "artifacts": ARTIFACT_FIELDS}.get(resource)
 
 
 def policies_for(_version):
